@@ -1,0 +1,72 @@
+[
+ {
+  "file": "b1-school",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A",
+   "uvpiNlIfVenoU2clhFbO",
+   "AcvYIdxAokX5Ipfbi2t0"
+  ],
+  "model": "eleven_v4",
+  "text": "[sarcastic] В школе чмырили как лоха — зато они без ножа. [excited] Залетай и апайся до ножа на ВинДроп!"
+ },
+ {
+  "file": "b2-bear",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A",
+   "uvpiNlIfVenoU2clhFbO",
+   "AcvYIdxAokX5Ipfbi2t0"
+  ],
+  "model": "eleven_v4",
+  "text": "[sarcastic] Мишка за пятнадцать звёзд — подарок для бедных. [excited] Апнись до кепки Дурова на ВинДроп!"
+ },
+ {
+  "file": "b3-scroll",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A",
+   "uvpiNlIfVenoU2clhFbO",
+   "AcvYIdxAokX5Ipfbi2t0"
+  ],
+  "model": "eleven_v4",
+  "text": "[sarcastic] Третий час листаешь тикток? Мог бы уже апнуться до ножа. [excited] Залетай на ВинДроп!"
+ },
+ {
+  "file": "b1v2-school",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A"
+  ],
+  "model": "eleven_v4",
+  "text": "[smirks] В школе чмырили как лоха? [chuckles] Ну и кто теперь без дропа? [casual] Залетай на ВинДроп."
+ },
+ {
+  "file": "b2v2-a",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A"
+  ],
+  "model": "eleven_v4",
+  "text": "[smirks] Мишка за пятнадцать звёзд — подарок для бедных. [casual] А́пнись до кепки Дурова на ВинДроп."
+ },
+ {
+  "file": "b2v2-b",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A"
+  ],
+  "model": "eleven_v3",
+  "text": "[smirks] Мишка за пятнадцать звёзд — подарок для бедных. [casual] А́пнись до кепки Дурова на ВинДроп."
+ },
+ {
+  "file": "b3v2-a",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A"
+  ],
+  "model": "eleven_v4",
+  "text": "[smirks] Третий час листаешь тикток? [casual] Мог бы уже а́пнуться до ножа. Залетай на ВинДроп."
+ },
+ {
+  "file": "b3v2-b",
+  "voice": [
+   "5vojJLIWK7eVoz7adG2A"
+  ],
+  "model": "eleven_v3",
+  "text": "[smirks] Третий час листаешь тикток? [casual] Мог бы уже а́пнуться до ножа. Залетай на ВинДроп."
+ }
+]

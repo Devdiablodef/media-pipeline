@@ -1,0 +1,48 @@
+name: "Свидетель · озвучка 14–19"
+on:
+  push:
+    branches: ["voice/svid-14-19"]
+    paths: [".github/workflows/svid-14-19.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: tts-lines
+  cancel-in-progress: false
+jobs:
+  voice:
+    if: github.repository == 'Devdiablodef/media-pipeline' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DIR: creatives/svid-e14-23
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверить код бота и ограничить задание сериями 14–19
+        run: |
+          set -eu
+          test "$(git hash-object scripts/tts_eleven.py)" = "7ea4a0289e99ff813470b3fd4afce658c75f1295"
+          test "$(git hash-object "$DIR/lines.json")" = "32b78084370cd25eccfe4cc669a1526f5e9422ad"
+          python3 - <<'PY'
+          import json, re, os
+          from pathlib import Path
+          data = json.loads((Path(os.environ['DIR'])/'lines.json').read_text())
+          select=[row for row in data if re.fullmatch(r'1[4-9]-\d\d',row['file'])]
+          assert len(set(r['file'] for r in select)) == len(select) == 83
+          assert sum(len(r['text']) for r in select) <= 5150
+          with open('witness-input.json','w') as f: json.dump(select,f)
+          PY
+          python3 -m pip install requests==2.32.5
+      - name: Озвучка по ролям
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: python3 scripts/tts_eleven.py witness-input.json "$DIR/voice"
+      - name: Сохранить только готовые записи и разметку в исходной ветке
+        if: always()
+        run: |
+          test -d "$DIR/voice" || exit 0
+          git config user.name farm-bot
+          git config user.email farm-bot@users.noreply.github.com
+          git add -f -- "$DIR"/voice/1[4-9]-??.mp3 "$DIR"/voice/1[4-9]-??.json || exit 0
+          git diff --cached --quiet && exit 0
+          git commit -m "Свидетель · записи 14–19"
+          git push origin HEAD:refs/heads/voice/svid-14-19

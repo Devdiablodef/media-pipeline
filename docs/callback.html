@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TikTok — вход для автопостинга</title>
+<style>
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #111; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #bbb; }
+  input { width: 100%; box-sizing: border-box; }
+  button { background: #111; color: #fff; border: 0; cursor: pointer; margin-top: 10px; }
+  code, .code { font-family: ui-monospace, monospace; background: #f2f2f2; padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+  .code { display: block; padding: 12px; margin: 12px 0; }
+  .ok { color: #0a7d32; } .err { color: #b00020; }
+</style>
+</head>
+<body>
+<div id="start">
+  <h2>Шаг 1. Войти через TikTok</h2>
+  <p>Вставь <b>Client key</b> из кабинета TikTok for Developers (страница приложения → Credentials).</p>
+  <input id="key" placeholder="Client key" autocomplete="off">
+  <p>Какой это аккаунт:
+    <select id="slot" style="font:inherit;padding:8px;border-radius:8px">
+      <option value="1">1 — основной (с него постит ферма)</option>
+      <option value="2">2 — дополнительный (только статистика)</option>
+      <option value="3">3 — дополнительный</option>
+      <option value="4">4 — дополнительный</option>
+      <option value="5">5 — дополнительный</option>
+    </select></p>
+  <p><label><input type="checkbox" id="stats" checked style="width:auto"> + статистика для бота (в кабинете TikTok должны быть добавлены разрешения <b>user.info.stats</b> и <b>video.list</b>)</label></p>
+  <p style="color:#666">Второй и следующие аккаунты: открой эту страницу в окне инкогнито, войди в TikTok нужным аккаунтом и выбери номер 2, 3…</p>
+  <button id="go">Войти через TikTok</button>
+  <p style="color:#666">Client key не секретный — он и так виден в ссылке входа. <b>Client secret сюда не вставляй.</b></p>
+</div>
+
+<div id="sent" hidden>
+  <h2 class="ok">Готово</h2>
+  <p id="sentText">Код отправлен боту. Через 1–2 минуты в Телеграме, в теме «Статистика», появится сообщение, какой аккаунт подключён.</p>
+</div>
+
+<div id="done" hidden>
+  <h2 class="ok">Шаг 2. Код получен</h2>
+  <p>Скопируй код и за 5 минут запусти в GitHub: <b>Actions → tiktok-auth → Run workflow</b>, вставь код в поле <i>code</i>. В поле <i>slot</i>: 1 — основной аккаунт (с него постит ферма), 2–5 — остальные, только для статистики.</p>
+  <div class="code" id="code"></div>
+  <button id="copy">Скопировать код</button> <span id="copied" class="ok" hidden>скопировано</span>
+</div>
+
+<div id="fail" hidden>
+  <h2 class="err">TikTok вернул ошибку</h2>
+  <div class="code" id="error"></div>
+</div>
+
+<script>
+  const BASE_SCOPES = "user.info.basic,video.upload,video.publish";
+  const redirect = location.origin + location.pathname;
+  const q = new URLSearchParams(location.search);
+  if (q.get("relay")) try { localStorage.setItem("tt_relay_url", q.get("relay")); } catch (e) {}
+  const RELAY = (function(){ try { return localStorage.getItem("tt_relay_url") || ""; } catch (e) { return ""; } })();
+  try { document.getElementById("key").value = localStorage.getItem("tt_client_key") || ""; } catch (e) {}
+  const showManual = () => {
+    document.getElementById("done").hidden = false;
+    document.getElementById("code").textContent = q.get("code");
+    document.getElementById("copy").onclick = async () => {
+      await navigator.clipboard.writeText(q.get("code"));
+      document.getElementById("copied").hidden = false;
+    };
+  };
+  if (q.get("code")) {
+    document.getElementById("start").hidden = true;
+    const slot = ((q.get("state") || "").match(/^s([1-5])-/) || [])[1] || "1";
+    (!RELAY ? Promise.reject(new Error("no relay")) : fetch(RELAY, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: q.get("code"), slot }) }))
+      .then((r) => r.json())
+      .then((j) => {
+        if (!j.ok) throw new Error("relay " + j.status);
+        document.getElementById("sent").hidden = false;
+        history.replaceState(null, "", location.pathname);
+      })
+      .catch(() => showManual());
+  } else if (q.get("error")) {
+    document.getElementById("start").hidden = true;
+    document.getElementById("fail").hidden = false;
+    document.getElementById("error").textContent = q.get("error") + ": " + (q.get("error_description") || "");
+  }
+  document.getElementById("go").onclick = () => {
+    const key = document.getElementById("key").value.trim();
+    if (!key) return;
+    try { localStorage.setItem("tt_client_key", key); } catch (e) {}
+    const slot = document.getElementById("slot").value;
+    const u = new URL("https://www.tiktok.com/v2/auth/authorize/");
+    u.search = new URLSearchParams({
+      client_key: key, scope: BASE_SCOPES + (document.getElementById("stats").checked ? ",user.info.stats,video.list" : ""), response_type: "code",
+      redirect_uri: redirect, state: "s" + slot + "-" + Math.random().toString(36).slice(2),
+    });
+    location.href = u.toString();
+  };
+</script>
+</body>
+</html>

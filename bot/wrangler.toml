@@ -1,0 +1,24 @@
+name = "tiktok-farm-bot"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Плановая проверка папки Google Диска: раз в час с 06:00 до 00:00 МСК (время cron — UTC, МСК = UTC+3).
+[triggers]
+# Каждую минуту — слежка за лентой выигрышей сайта (watchWins).
+crons = ["0 3-21 * * *", "* * * * *"]
+
+# Telegram id владельца: только ему в личке показываются кнопки пересылки постов.
+[vars]
+OWNER_ID = "8437637651"
+# Кому ещё доступна кнопка «Автопубликация» (через запятую). Остального меню владельца у них нет.
+AUTO_IDS = "8764209510"
+
+# Хранилище бота: пороги, счётчики, данные постов (класс Store в windrop.js).
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "Store"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Store"]
