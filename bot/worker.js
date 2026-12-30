@@ -1,0 +1,493 @@
+// Реле Телеграм → GitHub Actions на Cloudflare Workers (бесплатный тариф).
+// Telegram шлёт сюда каждое сообщение группы, воркер за доли секунды отвечает «смотрю»
+// и запускает нужный воркфлоу через repository_dispatch. Вся работа — в GitHub Actions.
+//
+// Секреты воркера (их ставит воркфлоу deploy-bot, руками ничего не надо):
+//   TG_BOT_TOKEN, TG_WEBHOOK_SECRET, GH_PAT
+// Переменные: GH_REPO ("owner/repo"), TG_CHAT_ID ("none", пока группа не привязана),
+//   BIG_FILES ("1", если в GitHub есть TG_API_ID/TG_API_HASH — тогда файлы >20 МБ качаются через MTProto)
+
+const MAX_BYTES = 2000 * 1024 * 1024;
+const BOT_API_LIMIT = 20 * 1024 * 1024; // больше — только через MTProto (BIG_FILES=1) или по ссылке
+
+// Ссылка на видео в облаке: Яндекс Диск, Google Диск, Dropbox или прямая ссылка на файл.
+const VIDEO_HOSTS = /(^|\.)(disk\.yandex\.[a-z]+|yadi\.sk|drive\.google\.com|dropbox\.com|dropboxusercontent\.com)$/i;
+function videoLink(m) {
+  const text = m.text || m.caption || "";
+  const urls = [];
+  for (const e of m.entities || m.caption_entities || []) {
+    if (e.type === "text_link" && e.url) urls.push(e.url);
+    if (e.type === "url") urls.push(text.slice(e.offset, e.offset + e.length));
+  }
+  urls.push(...(text.match(/https?:\/\/[^\s<>"']+/gi) || []));
+  for (const u of urls) {
+    try {
+      const x = new URL(/^https?:/i.test(u) ? u : "https://" + u);
+      if (VIDEO_HOSTS.test(x.hostname) || /\.(mp4|mov|m4v|webm|mkv)$/i.test(x.pathname)) return { url: x.toString(), raw: u };
+    } catch {}
+  }
+  return null;
+}
+
+// Внешние темы (другие группы): видео оттуда можно кнопкой отправить в ферму.
+// Список хранится в репозитории: bot/sources.json — [{chat_id, thread_id, forum, title}]. Подключение — /farmhere.
+let SRC_CACHE = { at: 0, list: null, sha: null };
+const ghHeaders = (env) => ({
+  authorization: `Bearer ${env.GH_PAT}`, accept: "application/vnd.github+json",
+  "user-agent": "tiktok-farm-bot", "content-type": "application/json",
+});
+async function loadSources(env, fresh = false) {
+  if (!fresh && SRC_CACHE.list && Date.now() - SRC_CACHE.at < 60000) return SRC_CACHE;
+  const r = await fetch(`https://api.github.com/repos/${env.GH_REPO}/contents/bot/sources.json`, { headers: ghHeaders(env) });
+  if (r.status === 404) return (SRC_CACHE = { at: Date.now(), list: [], sha: null });
+  if (!r.ok) return SRC_CACHE.list ? SRC_CACHE : { at: 0, list: [], sha: null };
+  const j = await r.json();
+  const bytes = Uint8Array.from(atob(String(j.content || "").replace(/\n/g, "")), (c) => c.charCodeAt(0));
+  let list = [];
+  try { list = JSON.parse(new TextDecoder().decode(bytes)); } catch {}
+  return (SRC_CACHE = { at: Date.now(), list: Array.isArray(list) ? list : [], sha: j.sha });
+}
+async function saveSources(env, list, sha, message) {
+  const bytes = new TextEncoder().encode(JSON.stringify(list, null, 1) + "\n");
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  const r = await fetch(`https://api.github.com/repos/${env.GH_REPO}/contents/bot/sources.json`, {
+    method: "PUT", headers: ghHeaders(env),
+    body: JSON.stringify({ message, content: btoa(bin), ...(sha ? { sha } : {}) }),
+  });
+  SRC_CACHE = { at: 0, list: null, sha: null };
+  return r.ok;
+}
+function isSource(list, chatId, threadId) {
+  return list.some((x) => String(x.chat_id) === String(chatId) &&
+    (!x.forum || String(x.thread_id ?? "") === String(threadId ?? "")));
+}
+const FARM_BUTTONS = { inline_keyboard: [[{ text: "✅ В ферму", callback_data: "farm:yes" }, { text: "✖️ Не надо", callback_data: "farm:no" }]] };
+
+// 👎 на карточке серии в «Описании» = убрать серию: карточку и черновик — из фермы, файлы — в корзину Google Диска.
+// Саму работу делает воркфлоу tg-delete. Срабатывает только на точное сообщение карточки (соседние не трогаем)
+// и только от админа группы.
+async function removeByReaction(mr, env) {
+  const mid = Number(mr.message_id);
+  const rel = await fetch(`https://api.github.com/repos/${env.GH_REPO}/releases/tags/voice-staging`, { headers: ghHeaders(env) })
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!(rel?.assets || []).some((a) => a.name === `msg_${mid}.json`)) return new Response("ok");
+  const tg = (method, body) =>
+    fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${method}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }).then((r) => r.json()).catch(() => ({}));
+  const say = (text) => tg("sendMessage", {
+    chat_id: mr.chat.id, text, parse_mode: "HTML",
+    reply_parameters: { message_id: mid, allow_sending_without_reply: true },
+  });
+  const anonAdmin = mr.actor_chat && String(mr.actor_chat.id) === String(mr.chat.id);
+  if (!anonAdmin) {
+    const mem = await tg("getChatMember", { chat_id: mr.chat.id, user_id: mr.user?.id });
+    if (!["creator", "administrator"].includes(mem?.result?.status)) {
+      await say("🔒 Удалять серии реакцией 👎 могут только админы группы.");
+      return new Response("ok");
+    }
+  }
+  const ack = await say("⏳ Принял 👎 — удаляю серию из фермы и с Google Диска…");
+  const gh = await fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
+    method: "POST", headers: ghHeaders(env),
+    body: JSON.stringify({
+      event_type: "tg_delete",
+      client_payload: { chat_id: mr.chat.id, message_id: mid, ack_id: ack?.result?.message_id ?? null },
+    }),
+  });
+  if (!gh.ok && ack?.result?.message_id) {
+    await tg("editMessageText", { chat_id: mr.chat.id, message_id: ack.result.message_id, text: `❌ GitHub не принял запуск (${gh.status}) — ничего не удалено.` });
+  }
+  return new Response("ok");
+}
+
+const PAGES_ORIGIN = "https://devdiablodef.github.io";
+const cors = { "access-control-allow-origin": PAGES_ORIGIN, "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type" };
+
+// Страница входа TikTok (GitHub Pages) присылает сюда разовый код — воркер запускает tiktok-auth.
+async function tiktokCode(req, env) {
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  const body = await req.json().catch(() => ({}));
+  const code = String(body.code || "");
+  const slot = String(body.slot || "1");
+  if (code.length < 10 || code.length > 1000 || !/^[1-5]$/.test(slot)) {
+    return new Response(JSON.stringify({ ok: false, error: "bad request" }), { status: 400, headers: cors });
+  }
+  const gh = await fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.GH_PAT}`, accept: "application/vnd.github+json",
+      "user-agent": "tiktok-farm-bot", "content-type": "application/json",
+    },
+    body: JSON.stringify({ event_type: "tt_auth", client_payload: { code, slot } }),
+  });
+  return new Response(JSON.stringify({ ok: gh.ok, status: gh.status }), { status: gh.ok ? 200 : 502, headers: cors });
+}
+
+export default {
+  // Таймер (bot/wrangler.toml → [triggers]): плановая проверка папки Google Диска.
+  // + в 00:00 МСК (21:00 UTC) — ежедневная таблица статистики по видео в тему «Статистика».
+  async scheduled(event, env, ctx) {
+    const dispatch = (event_type, client_payload) =>
+      fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${env.GH_PAT}`, accept: "application/vnd.github+json",
+          "user-agent": "tiktok-farm-bot", "content-type": "application/json",
+        },
+        body: JSON.stringify({ event_type, client_payload }),
+      });
+    ctx.waitUntil(dispatch("tg_drive", { auto: true }));
+    if (new Date(event.scheduledTime).getUTCHours() === 21) {
+      ctx.waitUntil(dispatch("tg_statvideo", { auto: true, daily: true }));
+    }
+  },
+
+  async fetch(req, env) {
+    if (new URL(req.url).pathname === "/tiktok-code") return tiktokCode(req, env);
+    if (req.method !== "POST") return new Response("tiktok-farm bot relay: ok");
+    if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TG_WEBHOOK_SECRET) {
+      return new Response("forbidden", { status: 403 });
+    }
+    const update = await req.json().catch(() => ({}));
+
+    // Реакция на карточку серии в «Описании»: 👎 = удалить, 👍 / 🔥 / ❤ и др. = выложить как есть со своей озвучкой
+    const mr = update.message_reaction;
+    if (mr && mr.chat && mr.message_id && !mr.user?.is_bot) {
+      const bound = env.TG_CHAT_ID && env.TG_CHAT_ID !== "none" ? String(env.TG_CHAT_ID) : "";
+      if (bound && bound !== String(mr.chat.id)) return new Response("ok");
+      const oldList = Array.isArray(mr.old_reaction) ? mr.old_reaction : [];
+      const newList = Array.isArray(mr.new_reaction) ? mr.new_reaction : [];
+      const down = (l) => l.some((x) => x?.type === "emoji" && x.emoji === "👎");
+      if (down(newList) && !down(oldList)) return removeByReaction(mr, env); // в том числе когда 👍 сменили на 👎
+      if (newList.length <= oldList.length || newList.length === 0) return new Response("ok");
+      const added = newList[newList.length - 1];
+      const neg = new Set(["👎", "❌", "💩", "🤬", "🤮"]);
+      if (added?.type === "emoji" && neg.has(added.emoji)) return new Response("ok");
+
+      // Проверяем за доли секунды, что реакция поставлена именно на карточку серии из voice-staging
+      const rel = await fetch(`https://api.github.com/repos/${env.GH_REPO}/releases/tags/voice-staging`, {
+        headers: {
+          authorization: `Bearer ${env.GH_PAT}`,
+          accept: "application/vnd.github+json",
+          "user-agent": "tiktok-farm-bot",
+        },
+      }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const names = new Set((rel?.assets || []).map((a) => a.name));
+      const mid = Number(mr.message_id);
+      if (!names.has(`msg_${mid}.json`) && !names.has(`msg_${mid - 1}.json`) && !names.has(`msg_${mid + 1}.json`)) {
+        return new Response("ok"); // обычное сообщение чата, не карточка серии
+      }
+
+      const tgCall = (method, body) =>
+        fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${method}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }).then((r) => r.json()).catch(() => ({}));
+
+      const ack = await tgCall("sendMessage", {
+        chat_id: mr.chat.id,
+        text: "⏳ Принял реакцию! Публикую серию в TikTok через Zernio (со своей озвучкой)…",
+        parse_mode: "HTML",
+        reply_parameters: { message_id: mid, allow_sending_without_reply: true },
+      });
+
+      const gh = await fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${env.GH_PAT}`,
+          accept: "application/vnd.github+json",
+          "user-agent": "tiktok-farm-bot",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          event_type: "tg_voice_post",
+          client_payload: {
+            chat_id: mr.chat.id,
+            thread_id: ack?.result?.message_thread_id ?? null,
+            message_id: null,
+            ack_id: ack?.result?.message_id ?? null,
+            reply_to_id: mid,
+            audio_file_id: null,
+            audio_size: 0,
+            from_reaction: true,
+            note: "",
+          },
+        }),
+      });
+      if (!gh.ok && ack?.result?.message_id) {
+        const t = await gh.text();
+        await tgCall("editMessageText", {
+          chat_id: mr.chat.id,
+          message_id: ack.result.message_id,
+          text: `❌ GitHub не принял запуск (${gh.status}): <code>${t.slice(0, 180).replace(/</g, "&lt;")}</code>`,
+          parse_mode: "HTML",
+        });
+      }
+      return new Response("ok");
+    }
+
+    // Кнопки «В ферму / Не надо» под видео из внешней темы
+    const cq = update.callback_query;
+    if (cq) {
+      const tgc = (method, body) =>
+        fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${method}`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+        }).then((r) => r.json()).catch(() => ({}));
+      const data = String(cq.data || "");
+      const pm = cq.message;
+      // Кнопки «1 — добавить баннер / 2 — без баннера» перед публикацией серии
+      if (data.startsWith("bn:") && pm) {
+        const bound = env.TG_CHAT_ID && env.TG_CHAT_ID !== "none" ? String(env.TG_CHAT_ID) : "";
+        if (bound && bound !== String(pm.chat.id)) {
+          await tgc("answerCallbackQuery", { callback_query_id: cq.id });
+          return new Response("ok");
+        }
+        const add = data === "bn:add";
+        const who = ([cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || "").replace(/[<>&]/g, "");
+        await tgc("answerCallbackQuery", { callback_query_id: cq.id, text: add ? "Вставляю баннер и публикую" : "Публикую без баннера" });
+        await tgc("editMessageText", {
+          chat_id: pm.chat.id, message_id: pm.message_id, parse_mode: "HTML",
+          text: (add ? "⏳ Вставляю баннер WinDrop в середину и публикую в TikTok…" : "⏳ Публикую в TikTok без баннера…") + (who ? ` (выбрал ${who})` : ""),
+        });
+        const gh = await fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
+          method: "POST", headers: ghHeaders(env),
+          body: JSON.stringify({ event_type: "tg_voice_post", client_payload: { banner_q: pm.message_id, banner: add ? "add" : "skip", chat_id: pm.chat.id } }),
+        });
+        if (!gh.ok) await tgc("editMessageText", { chat_id: pm.chat.id, message_id: pm.message_id, text: `❌ GitHub не принял запуск (${gh.status}).` });
+        return new Response("ok");
+      }
+      if (!data.startsWith("farm:") || !pm) {
+        await tgc("answerCallbackQuery", { callback_query_id: cq.id });
+        return new Response("ok");
+      }
+      if (data === "farm:no") {
+        await tgc("answerCallbackQuery", { callback_query_id: cq.id, text: "Ок, не отправляю" });
+        await tgc("deleteMessage", { chat_id: pm.chat.id, message_id: pm.message_id });
+        return new Response("ok");
+      }
+      const srcList = (await loadSources(env)).list;
+      const src = pm.reply_to_message;
+      if (!isSource(srcList, pm.chat.id, pm.message_thread_id) || !src) {
+        await tgc("answerCallbackQuery", { callback_query_id: cq.id, text: "Эта тема не подключена к ферме (/farmhere)", show_alert: true });
+        return new Response("ok");
+      }
+      const sdoc = src.document && /^video\//.test(src.document.mime_type || "") ? src.document : null;
+      const smedia = src.video || sdoc || src.animation;
+      const slink = smedia ? null : videoLink(src);
+      const ssize = smedia ? smedia.file_size || 0 : 0;
+      const who = [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || "кто-то";
+      const edit = (t) => tgc("editMessageText", { chat_id: pm.chat.id, message_id: pm.message_id, text: t, parse_mode: "HTML" });
+      if (!smedia && !slink) {
+        await tgc("answerCallbackQuery", { callback_query_id: cq.id, text: "Не нашёл видео в сообщении" });
+        await edit("Не нашёл видео в исходном сообщении.");
+        return new Response("ok");
+      }
+      if (ssize > BOT_API_LIMIT && env.BIG_FILES !== "1") {
+        await tgc("answerCallbackQuery", { callback_query_id: cq.id, text: "Видео больше 20 МБ", show_alert: true });
+        await edit("Видео больше 20 МБ — Телеграм не даёт ботам скачивать такие файлы. Загрузи его на Google/Яндекс Диск или Dropbox и пришли сюда ссылку — предложу отправить в ферму.");
+        return new Response("ok");
+      }
+      await tgc("answerCallbackQuery", { callback_query_id: cq.id, text: "Отправляю в ферму" });
+      await edit(`⏳ В ферме (отправил ${who.replace(/[<>&]/g, "")}). Текст, хештеги и обложка придут сюда через 2–4 минуты.`);
+      const snote = smedia ? src.caption || "" : (src.text || src.caption || "").replace(slink.raw, " ").replace(/\s+/g, " ").trim();
+      const gh = await fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
+        method: "POST", headers: ghHeaders(env),
+        body: JSON.stringify({
+          event_type: "tg_video",
+          client_payload: {
+            chat_id: pm.chat.id, thread_id: pm.message_thread_id ?? null, message_id: src.message_id,
+            note: snote.slice(0, 300), ack_id: pm.message_id, external: true,
+            ...(smedia ? { file_id: smedia.file_id, file_size: ssize } : { url: slink.url }),
+          },
+        }),
+      });
+      if (!gh.ok) await edit(`❌ GitHub не принял запуск (${gh.status}).`);
+      return new Response("ok");
+    }
+
+    const m = update.message;
+    if (!m || !m.chat) return new Response("ok");
+
+    const bound = env.TG_CHAT_ID && env.TG_CHAT_ID !== "none" ? String(env.TG_CHAT_ID) : "";
+    const chatId = String(m.chat.id);
+    const text = (m.text || "").trim();
+    const cmd = text.split(/[\s@]/)[0].toLowerCase();
+    const tg = (method, body) =>
+      fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${method}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }).then((r) => r.json()).catch(() => ({}));
+    const reply = (t) =>
+      tg("sendMessage", {
+        chat_id: m.chat.id, message_thread_id: m.message_thread_id, text: t, parse_mode: "HTML",
+        reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
+      });
+
+    const base = { chat_id: m.chat.id, thread_id: m.message_thread_id ?? null, message_id: m.message_id };
+    let event = null;
+    let payload = base;
+
+    if (cmd === "/start" || cmd === "/help") {
+      await reply(
+        "Я бот фермы.\n" +
+        "• /setup — в группе с темами: создам темы «Статистика» и «Описание»\n" +
+        "• /here статистика или /here описание — сделать текущую тему нужной\n" +
+        "• /stats — статистика аккаунтов прямо сейчас\n" +
+        "• /statvideo — таблица по последним видео: просмотры, лайки, комменты, репосты\n" +
+        "• /recheck — заменил видео на Диске? разберу новую версию; /recheck Свидетель 1 — переслать заново\n" +
+        "• /drive — проверить папку Google Диска и разобрать новые серии\n" +
+        "• /farmhere — в теме другой группы: под видео оттуда спрошу «отправить в ферму?»; /farmoff — отключить\n" +
+        "• пришли видео до 20 МБ (или ссылку с Яндекс/Google Диска, Dropbox) — пришлю описание, хештеги и обложку в «Описание»\n" +
+        "• поставь реакцию (👍 / 🔥 / ❤) на карточку серии в «Описании» — сразу выложу в TikTok как есть (если озвучка уже внутри)\n" +
+        "• 👎 на карточку — удалю серию из фермы и с Google Диска (файлы 30 дней лежат в корзине Диска)\n" +
+        "• или ответь (Reply) голосовым/аудиофайлом — вклею говорящую обложку в начало и опубликую в TikTok"
+      );
+      return new Response("ok");
+    }
+
+    const audioDoc = m.document && (/^audio\//i.test(m.document.mime_type || "") || /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i.test(m.document.file_name || "")) ? m.document : null;
+    const audioMedia = m.voice || m.audio || audioDoc;
+    const hasVideoAttachment = !!(m.video || m.animation || (m.document && /^video\//i.test(m.document.mime_type || "")));
+    const replyPostNoVoice = !audioMedia && !hasVideoAttachment && /^(\/post|пост|опубликовать)\b/i.test(text);
+
+    if (cmd === "/setup" || cmd === "/here") {
+      if (bound && bound !== chatId) {
+        await reply("Я уже привязан к другой группе.");
+        return new Response("ok");
+      }
+      event = "tg_setup";
+      payload = { ...base, text, is_forum: !!m.chat.is_forum, title: m.chat.title || "" };
+    } else if (cmd === "/farmhere" || cmd === "/farmoff") {
+      // Подключить/отключить тему другой группы: видео из неё бот предложит отправить в ферму кнопкой.
+      if (!bound || bound === chatId) {
+        await reply("Это команда для темы в другой группе: добавь меня туда и напиши /farmhere в нужной теме.");
+        return new Response("ok");
+      }
+      const mem = await tg("getChatMember", { chat_id: bound, user_id: m.from?.id });
+      if (!["creator", "administrator", "member"].includes(mem?.result?.status)) {
+        await reply("Подключать темы может только участник группы фермы.");
+        return new Response("ok");
+      }
+      const cur = await loadSources(env, true);
+      const thread = m.message_thread_id ?? null;
+      const rest = cur.list.filter((x) => !(String(x.chat_id) === chatId && String(x.thread_id ?? "") === String(thread ?? "")));
+      const on = cmd === "/farmhere";
+      const list = on ? [...rest, { chat_id: m.chat.id, thread_id: thread, forum: !!m.chat.is_forum, title: m.chat.title || "" }] : rest;
+      const ok = await saveSources(env, list, cur.sha, `bot: ${on ? "подключена" : "отключена"} тема ${m.chat.title || chatId}${thread ? "/" + thread : ""}`);
+      await reply(!ok ? "❌ Не смог сохранить настройку (GitHub)." : on
+        ? "✅ Тема подключена к ферме. Под каждым видео здесь я спрошу «отправить в ферму?» — по «✅» сделаю текст, хештеги и обложку.\nВажно: сделай меня админом группы, иначе Телеграм не показывает мне чужие сообщения. Отключить — /farmoff."
+        : "Тема отключена от фермы.");
+      return new Response("ok");
+    } else if (bound && bound !== chatId) {
+      // Внешняя тема: на видео — вопрос с кнопками. Остальное в чужих чатах игнорируем.
+      if (m.from?.is_bot) return new Response("ok");
+      const doc = m.document && /^video\//.test(m.document.mime_type || "") ? m.document : null;
+      if (!(m.video || doc || m.animation || videoLink(m))) return new Response("ok");
+      if (!isSource((await loadSources(env)).list, chatId, m.message_thread_id)) return new Response("ok");
+      await tg("sendMessage", {
+        chat_id: m.chat.id, message_thread_id: m.message_thread_id,
+        text: "🎬 Отправить это видео в ферму? Сделаю текст для TikTok, хештеги и обложку.",
+        reply_parameters: { message_id: m.message_id, allow_sending_without_reply: false },
+        reply_markup: FARM_BUTTONS,
+      });
+      return new Response("ok");
+    } else if (cmd === "/stats") {
+      event = "tg_stats";
+    } else if (cmd === "/statvideo") {
+      const ack = await reply("⏳ Собираю статистику по последним видео (~1 мин)…");
+      event = "tg_statvideo";
+      payload = { ...base, ack_id: ack?.result?.message_id ?? null };
+    } else if (cmd === "/recheck") {
+      // /recheck — найти заменённые на Диске видео (новая дата и размер) и разобрать заново;
+      // /recheck <часть имени или папки> — принудительно перепроверить и переслать такие видео.
+      const q = (text.split(/\s+/).slice(1).join(" ") || "").replace(/[<>&]/g, "").trim().slice(0, 80);
+      const ack = await reply(q
+        ? `⏳ Перепроверяю на Google Диске видео «${q}» и пришлю заново (1–3 мин)…`
+        : "⏳ Ищу на Google Диске заменённые видео (новая версия файла) и разберу их заново (1–3 мин)…");
+      event = "tg_drive";
+      payload = { ...base, ack_id: ack?.result?.message_id ?? null, recheck: q || " " };
+    } else if (cmd === "/drive") {
+      const ack = await reply("⏳ Проверяю папку Google Диска на новые серии (1–3 мин)…");
+      event = "tg_drive";
+      payload = { ...base, ack_id: ack?.result?.message_id ?? null };
+    } else if (m.reply_to_message && (audioMedia || replyPostNoVoice) && !m.from?.is_bot) {
+      const aSize = audioMedia ? audioMedia.file_size || 0 : 0;
+      if (aSize > BOT_API_LIMIT) {
+        await reply("Аудиофайл больше 20 МБ — пришли короткую запись озвучки обложки (до 20 МБ).");
+        return new Response("ok");
+      }
+      const ack = await reply(
+        audioMedia
+          ? "⏳ Принял озвучку! Вшиваю обложку со звуком в начало видео и публикую в TikTok через Zernio (1–2 мин)…"
+          : "⏳ Публикую видео в TikTok через Zernio без озвучки обложки (1 мин)…"
+      );
+      const r = m.reply_to_message;
+      const rDoc = r.document && /^video\//i.test(r.document.mime_type || "") ? r.document : null;
+      const rVid = r.video || rDoc;
+      const rPhoto = Array.isArray(r.photo) && r.photo.length ? r.photo[r.photo.length - 1] : null;
+      const rRaw = r.caption || r.text || "";
+      const rEnts = r.caption_entities || r.entities || [];
+      const codeEnt = rEnts.find((e) => e.type === "code" || e.type === "pre");
+      const rCode = codeEnt ? rRaw.slice(codeEnt.offset, codeEnt.offset + codeEnt.length) : "";
+      event = "tg_voice_post";
+      payload = {
+        ...base,
+        ack_id: ack?.result?.message_id ?? null,
+        reply_to_id: r.message_id,
+        audio_file_id: audioMedia ? audioMedia.file_id : null,
+        audio_size: aSize,
+        note: (m.text || m.caption || "").trim().slice(0, 400),
+        reply_video_id: rVid ? rVid.file_id : null,
+        reply_video_size: rVid ? rVid.file_size || 0 : 0,
+        reply_photo_id: rPhoto ? rPhoto.file_id : null,
+        reply_code: rCode.slice(0, 2200),
+        reply_text: rRaw.slice(0, 2200),
+      };
+    } else {
+      const doc = m.document && /^video\//.test(m.document.mime_type || "") ? m.document : null;
+      const media = m.video || doc || m.animation;
+      const link = media ? null : videoLink(m);
+      if ((!media && !link) || m.from?.is_bot) return new Response("ok");
+      const size = media ? media.file_size || 0 : 0;
+      if (size > MAX_BYTES) {
+        await reply("Видео больше 2 ГБ — такое бот не скачает.");
+        return new Response("ok");
+      }
+      if (size > BOT_API_LIMIT && env.BIG_FILES !== "1") {
+        await reply(
+          "Видео больше 20 МБ — Телеграм не даёт ботам скачивать такие файлы.\n" +
+          "Загрузи его на Яндекс Диск, Google Диск или Dropbox, открой доступ по ссылке и пришли ссылку сюда (подпись можно в том же сообщении) — разберу так же."
+        );
+        return new Response("ok");
+      }
+      const ack = await reply("⏳ Смотрю видео. Описание и обложка придут в тему «Описание» через 2–4 минуты.");
+      event = "tg_video";
+      const note = media ? m.caption || "" : (m.text || m.caption || "").replace(link.raw, " ").replace(/\s+/g, " ").trim();
+      payload = {
+        ...base, note: note.slice(0, 300), ack_id: ack?.result?.message_id ?? null,
+        ...(media ? { file_id: media.file_id, file_size: size } : { url: link.url }),
+      };
+    }
+    if (!event) return new Response("ok");
+
+    const gh = await fetch(`https://api.github.com/repos/${env.GH_REPO}/dispatches`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.GH_PAT}`,
+        accept: "application/vnd.github+json",
+        "user-agent": "tiktok-farm-bot",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ event_type: event, client_payload: payload }),
+    });
+    if (!gh.ok) {
+      const t = await gh.text();
+      await reply(`❌ GitHub не принял запуск (${gh.status}). Проверь у токена GH_PAT права Contents: Read and write.\n<code>${t.slice(0, 200).replace(/</g, "&lt;")}</code>`);
+    }
+    return new Response("ok");
+  },
+};
