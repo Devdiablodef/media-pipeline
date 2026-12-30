@@ -1,0 +1,161 @@
+name: farm
+
+on:
+  schedule:
+    # Старт: 2 ролика в день. Время UTC; МСК = UTC+3 -> 12:37 и 19:37 МСК.
+    # Масштабировать (добавлять строки) только когда формат подтвердится аналитикой.
+    - cron: "37 9 * * *"
+    - cron: "37 16 * * *"
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "Сколько эпизодов за запуск"
+        default: "1"
+      post:
+        description: "Отправлять в TikTok (снять галочку = только собрать видео)"
+        type: boolean
+        default: true
+      notify:
+        description: "Только обложка и текст в Телеграм для уже загруженных серий (id через запятую)"
+        default: ""
+      mode:
+        description: "Куда: пусто = ожидание озвучки обложки в Telegram (telegram), zernio (сразу в TikTok), inbox, direct"
+        default: ""
+
+# Один запуск за раз: очередь на файлах и index.json не переживут параллельные раннеры.
+concurrency:
+  group: farm
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: npm ci
+      - run: pip install -r requirements.txt
+      - run: bash scripts/get_ffmpeg.sh
+
+      # Голоса Piper и модель Whisper качаются один раз и дальше берутся из кеша.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            models/piper
+            models/vosk
+            ~/.cache/huggingface
+          key: voices-v2-${{ hashFiles('scripts/fetch_voices.sh') }}
+      - run: bash scripts/fetch_voices.sh
+
+      - run: npx remotion browser ensure
+
+      - name: Render & post
+        run: npx tsx scripts/render.ts --max "${{ inputs.max || '1' }}" --notify "${{ inputs.notify }}" ${{ (github.event_name == 'workflow_dispatch' && !inputs.post) && '--no-post' || '' }}
+        env:
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TT_REFRESH_TOKEN: ${{ secrets.TT_REFRESH_TOKEN }}
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ZERNIO_API_KEY_2: ${{ secrets.ZERNIO_API_KEY_2 }}
+          ZERNIO_API_KEY_3: ${{ secrets.ZERNIO_API_KEY_3 }}
+          ZERNIO_ACCOUNT_ID: ${{ vars.ZERNIO_ACCOUNT_ID || secrets.ZERNIO_ACCOUNT_ID }}
+          TT_MODE: ${{ inputs.mode || vars.TT_DEFAULT_MODE || secrets.TT_DEFAULT_MODE || secrets.TT_MODE || 'telegram' }}  # сначала видео+обложка в Telegram; публикация в Zernio — после ответа голосовым
+          TT_PRIVACY: ${{ vars.TT_PRIVACY || secrets.TT_PRIVACY || 'SELF_ONLY' }}
+          HASHTAGS: ${{ vars.HASHTAGS || secrets.HASHTAGS }}
+          SPONSOR_THIRD_PARTY: ${{ vars.SPONSOR_THIRD_PARTY || secrets.SPONSOR_THIRD_PARTY || '0' }}
+          STALE_MIN: "0" # параллельных запусков нет, всё в rendering/ на старте — след упавшего прогона
+
+      - name: Google Диск
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/gdrive.py --farm out
+        env:
+          GDRIVE_WEBAPP_URL: ${{ secrets.GDRIVE_WEBAPP_URL }}
+
+      - name: Описание в Телеграм
+        if: always()
+        continue-on-error: true
+        run: python3 scripts/describe.py --farm out
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ vars.TG_CHAT_ID || secrets.TG_CHAT_ID }}
+          TG_TOPIC_DESC: ${{ vars.TG_TOPIC_DESC || secrets.TG_TOPIC_DESC }}
+
+      - name: Где застряло
+        if: always()
+        run: |
+          if [ ! -s out/stages.log ]; then
+            echo "Ни один эпизод не дошёл до захвата: смотри шаги выше (установка, голоса, браузер) или очередь пуста."
+            echo "### Эпизоды не обрабатывались" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Полный журнал этапов:"
+          cat out/stages.log
+          echo
+          echo "Последний этап каждого эпизода:"
+          {
+            echo "| Эпизод | Последний этап | Время (UTC) | Подробности |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          awk -F'\t' '{ last[$2]=$0 } END { for (k in last) print last[k] }' out/stages.log | sort |
+          while IFS=$'\t' read -r ts id st note; do
+            echo "  $id → $st ${note:+($note)}"
+            echo "| $id | $st | ${ts:11:8} | ${note//|/\\|} |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      # Пустая очередь = красный запуск, чтобы GitHub прислал письмо, а не молчал.
+      - name: Остаток очереди
+        if: always()
+        run: |
+          left=$(ls queue/pending/*.json 2>/dev/null | wc -l)
+          echo "В очереди осталось эпизодов: $left"
+          echo "**В очереди осталось эпизодов: $left**" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$left" -eq 0 ]; then
+            echo "::notice::Очередь пуста — публиковать нечего (новые серии ждут в queue/hold)."
+          elif [ "$left" -le 2 ]; then
+            echo "::warning::В очереди $left эпизод(а) — скоро закончится."
+          fi
+
+      # TikTok может выдать новый refresh_token — записываем его обратно в секрет.
+      - name: Rotate TikTok refresh token
+        if: always() && hashFiles('.tt_refresh') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh secret set TT_REFRESH_TOKEN --repo "$GITHUB_REPOSITORY" < .tt_refresh
+
+      - name: Upload videos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: videos-${{ github.run_id }}
+          path: |
+            out/*.mp4
+            out/stages.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Commit queue state
+        if: always()
+        run: |
+          git config user.name "farm-bot"
+          git config user.email "farm-bot@users.noreply.github.com"
+          git add queue index.json public/brands docs/captions.json
+          git diff --cached --quiet && exit 0
+          git commit -m "farm: queue state"   # без [skip ci]: иначе не пересоберётся страница с подписями
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 5; done
+          exit 1

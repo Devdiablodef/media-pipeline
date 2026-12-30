@@ -1,0 +1,27 @@
+name: eleven-check
+
+# Проверка ключа ElevenLabs (официальный onboard check). Ничего не озвучивает и не тратит кредиты.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Проверить ключ
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: |
+          [ -n "$ELEVENLABS_API_KEY" ] || { echo "::error::Нет секрета ELEVENLABS_API_KEY"; exit 1; }
+          umask 077
+          printf 'ELEVENLABS_API_KEY=%s\n' "$ELEVENLABS_API_KEY" > .env
+          npx -y @elevenlabs/cli@latest onboard check --env-path .env; rc=$?
+          rm -f .env
+          # Какой это аккаунт и сколько кредитов осталось (ключ не печатается)
+          curl -s https://api.elevenlabs.io/v1/user/subscription -H "xi-api-key: $ELEVENLABS_API_KEY" \
+            | jq -r 'if .character_limit then "Тариф: \(.tier) · кредиты: осталось \(.character_limit - .character_count) из \(.character_limit) · обнуление: \(.next_character_count_reset_unix | strftime("%d.%m.%Y"))" else "Баланс не виден: у ключа нет права User → Read (\(.detail.status // .detail // "?"))" end'
+          exit $rc

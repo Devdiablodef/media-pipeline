@@ -1,0 +1,797 @@
+[
+{
+"file": "01-logo1.tgs",
+"name": "logo1",
+"emoji": "💎",
+"keywords": [
+"windrop"
+]
+},
+{
+"file": "02-logo2.tgs",
+"name": "logo2",
+"emoji": "💎",
+"keywords": [
+"windrop"
+]
+},
+{
+"file": "03-logo3.tgs",
+"name": "logo3",
+"emoji": "💎",
+"keywords": [
+"windrop"
+]
+},
+{
+"file": "04-logo4.tgs",
+"name": "logo4",
+"emoji": "💎",
+"keywords": [
+"windrop"
+]
+},
+{
+"file": "05-logo5.tgs",
+"name": "logo5",
+"emoji": "💎",
+"keywords": [
+"windrop"
+]
+},
+{
+"file": "06-sale1.tgs",
+"name": "sale1",
+"emoji": "🛍",
+"keywords": [
+"windrop",
+"sale",
+"скидка"
+]
+},
+{
+"file": "07-sale2.tgs",
+"name": "sale2",
+"emoji": "🛍",
+"keywords": [
+"windrop",
+"sale",
+"скидка"
+]
+},
+{
+"file": "08-sale3.tgs",
+"name": "sale3",
+"emoji": "🛍",
+"keywords": [
+"windrop",
+"sale",
+"скидка"
+]
+},
+{
+"file": "09-d247_1.tgs",
+"name": "d247_1",
+"emoji": "⏰",
+"keywords": [
+"windrop",
+"24/7"
+]
+},
+{
+"file": "10-d247_2.tgs",
+"name": "d247_2",
+"emoji": "⏰",
+"keywords": [
+"windrop",
+"24/7"
+]
+},
+{
+"file": "11-d247_3.tgs",
+"name": "d247_3",
+"emoji": "⏰",
+"keywords": [
+"windrop",
+"24/7"
+]
+},
+{
+"file": "12-rocket.tgs",
+"name": "rocket",
+"emoji": "🚀",
+"keywords": [
+"windrop",
+"ракета",
+"буст"
+]
+},
+{
+"file": "13-gift.tgs",
+"name": "gift",
+"emoji": "🎁",
+"keywords": [
+"windrop",
+"подарок"
+]
+},
+{
+"file": "14-fire.tgs",
+"name": "fire",
+"emoji": "🔥",
+"keywords": [
+"windrop",
+"огонь",
+"дроп"
+]
+},
+{
+"file": "15-x100.tgs",
+"name": "x100",
+"emoji": "💯",
+"keywords": [
+"windrop",
+"икс",
+"x100"
+]
+},
+{
+"file": "16-timer.tgs",
+"name": "timer",
+"emoji": "🎯",
+"keywords": [
+"windrop",
+"апгрейд",
+"шанс"
+]
+},
+{
+"file": "17-win.tgs",
+"name": "win",
+"emoji": "🏆",
+"keywords": [
+"windrop",
+"вин",
+"win",
+"победа"
+]
+},
+{
+"file": "18-coin.tgs",
+"name": "coin",
+"emoji": "🪙",
+"keywords": [
+"windrop",
+"монета"
+]
+},
+{
+"file": "19-x2.tgs",
+"name": "x2",
+"emoji": "⬆️",
+"keywords": [
+"windrop",
+"x2",
+"апгрейд"
+]
+},
+{
+"file": "20-gg.tgs",
+"name": "gg",
+"emoji": "🎮",
+"keywords": [
+"windrop",
+"gg"
+]
+},
+{
+"file": "21-okup.tgs",
+"name": "okup",
+"emoji": "🤑",
+"keywords": [
+"windrop",
+"окуп"
+]
+},
+{
+"file": "22-izi.tgs",
+"name": "izi",
+"emoji": "😎",
+"keywords": [
+"windrop",
+"изи",
+"легко"
+]
+},
+{
+"file": "23-diamond_angry.tgs",
+"name": "diamond_angry",
+"emoji": "😡",
+"keywords": [
+"windrop",
+"злой"
+]
+},
+{
+"file": "24-diamond_star.tgs",
+"name": "diamond_star",
+"emoji": "🤩",
+"keywords": [
+"windrop",
+"вау"
+]
+},
+{
+"file": "25-diamond_smile.tgs",
+"name": "diamond_smile",
+"emoji": "😎",
+"keywords": [
+"windrop",
+"круто"
+]
+},
+{
+"file": "26-diamond_cry.tgs",
+"name": "diamond_cry",
+"emoji": "😭",
+"keywords": [
+"windrop",
+"флоп",
+"грусть"
+]
+},
+{
+"file": "27-diamond_wink.tgs",
+"name": "diamond_wink",
+"emoji": "😜",
+"keywords": [
+"windrop",
+"подмигнуть"
+]
+},
+{
+"file": "28-diamond.tgs",
+"name": "diamond",
+"emoji": "💎",
+"keywords": [
+"windrop",
+"алмаз"
+]
+},
+{
+"file": "29-moneybag.tgs",
+"name": "moneybag",
+"emoji": "💰",
+"keywords": [
+"windrop",
+"деньги",
+"мешок"
+]
+},
+{
+"file": "30-case.tgs",
+"name": "case",
+"emoji": "💼",
+"keywords": [
+"windrop",
+"кейс"
+]
+},
+{
+"file": "31-down.tgs",
+"name": "down",
+"emoji": "⬇️",
+"keywords": [
+"windrop",
+"вниз"
+]
+},
+{
+"file": "32-left.tgs",
+"name": "left",
+"emoji": "⬅️",
+"keywords": [
+"windrop",
+"влево"
+]
+},
+{
+"file": "33-right.tgs",
+"name": "right",
+"emoji": "➡️",
+"keywords": [
+"windrop",
+"вправо"
+]
+},
+{
+"file": "34-up.tgs",
+"name": "up",
+"emoji": "⬆️",
+"keywords": [
+"windrop",
+"вверх"
+]
+},
+{
+"file": "35-wheel_prizes.tgs",
+"name": "wheel_prizes",
+"emoji": "🎡",
+"keywords": [
+"windrop",
+"колесо",
+"призы"
+]
+},
+{
+"file": "36-wheel.tgs",
+"name": "wheel",
+"emoji": "🎡",
+"keywords": [
+"windrop",
+"колесо"
+]
+},
+{
+"file": "37-gem.tgs",
+"name": "gem",
+"emoji": "💎",
+"keywords": [
+"windrop",
+"кристалл"
+]
+},
+{
+"file": "38-percent.tgs",
+"name": "percent",
+"emoji": "🏷",
+"keywords": [
+"windrop",
+"скидка",
+"процент"
+]
+},
+{
+"file": "39-chest.tgs",
+"name": "chest",
+"emoji": "🧰",
+"keywords": [
+"windrop",
+"сундук"
+]
+},
+{
+"file": "40-gift2.tgs",
+"name": "gift2",
+"emoji": "🎁",
+"keywords": [
+"windrop",
+"подарок"
+]
+},
+{
+"file": "41-crown.tgs",
+"name": "crown",
+"emoji": "👑",
+"keywords": [
+"windrop",
+"корона",
+"топ"
+]
+},
+{
+"file": "42-coin2.tgs",
+"name": "coin2",
+"emoji": "🪙",
+"keywords": [
+"windrop",
+"монета",
+"рубль"
+]
+},
+{
+"file": "43-dollar.tgs",
+"name": "dollar",
+"emoji": "💵",
+"keywords": [
+"windrop",
+"доллар"
+]
+},
+{
+"file": "44-rub.tgs",
+"name": "rub",
+"emoji": "💰",
+"keywords": [
+"windrop",
+"рубль"
+]
+},
+{
+"file": "45-slot.tgs",
+"name": "slot",
+"emoji": "🎰",
+"keywords": [
+"windrop",
+"слот",
+"казино"
+]
+},
+{
+"file": "46-knife.tgs",
+"name": "knife",
+"emoji": "🔪",
+"keywords": [
+"windrop",
+"нож",
+"скин"
+]
+},
+{
+"file": "47-ticket.tgs",
+"name": "ticket",
+"emoji": "🎟",
+"keywords": [
+"windrop",
+"билет",
+"розыгрыш"
+]
+},
+{
+"file": "48-trophy.tgs",
+"name": "trophy",
+"emoji": "🏆",
+"keywords": [
+"windrop",
+"кубок",
+"топ"
+]
+},
+{
+"file": "49-bomb.tgs",
+"name": "bomb",
+"emoji": "💣",
+"keywords": [
+"windrop",
+"бомба",
+"мины"
+]
+},
+{
+"file": "50-payout.tgs",
+"name": "payout",
+"emoji": "📱",
+"keywords": [
+"windrop",
+"выплата",
+"ролик",
+"тикток"
+]
+},
+{
+"file": "51-live.tgs",
+"name": "live",
+"emoji": "🔴",
+"keywords": [
+"windrop",
+"live",
+"эфир"
+]
+},
+{
+"file": "52-zanos.tgs",
+"name": "zanos",
+"emoji": "🔥",
+"keywords": [
+"windrop",
+"занос"
+]
+},
+{
+"file": "53-new.tgs",
+"name": "new",
+"emoji": "🆕",
+"keywords": [
+"windrop",
+"new",
+"новинка"
+]
+},
+{
+"file": "54-promo.tgs",
+"name": "promo",
+"emoji": "🎫",
+"keywords": [
+"windrop",
+"промокод",
+"промо"
+]
+},
+{
+"file": "55-icon-check.tgs",
+"name": "ic_check",
+"emoji": "✅",
+"keywords": [
+"windrop",
+"готово",
+"да"
+]
+},
+{
+"file": "56-icon-warn.tgs",
+"name": "ic_warn",
+"emoji": "❗",
+"keywords": [
+"windrop",
+"важно",
+"внимание"
+]
+},
+{
+"file": "57-icon-info.tgs",
+"name": "ic_info",
+"emoji": "ℹ️",
+"keywords": [
+"windrop",
+"инфо"
+]
+},
+{
+"file": "58-icon-mail.tgs",
+"name": "ic_mail",
+"emoji": "✉️",
+"keywords": [
+"windrop",
+"письмо"
+]
+},
+{
+"file": "59-icon-mail_ok.tgs",
+"name": "ic_mail_ok",
+"emoji": "📨",
+"keywords": [
+"windrop",
+"отправлено"
+]
+},
+{
+"file": "60-icon-mails.tgs",
+"name": "ic_mails",
+"emoji": "📬",
+"keywords": [
+"windrop",
+"письма",
+"рассылка"
+]
+},
+{
+"file": "61-icon-sound.tgs",
+"name": "ic_sound",
+"emoji": "🔊",
+"keywords": [
+"windrop",
+"звук"
+]
+},
+{
+"file": "62-icon-mute.tgs",
+"name": "ic_mute",
+"emoji": "🔇",
+"keywords": [
+"windrop",
+"без",
+"звука"
+]
+},
+{
+"file": "63-icon-cash.tgs",
+"name": "ic_cash",
+"emoji": "💵",
+"keywords": [
+"windrop",
+"деньги",
+"выплата"
+]
+},
+{
+"file": "64-icon-wallet.tgs",
+"name": "ic_wallet",
+"emoji": "👛",
+"keywords": [
+"windrop",
+"кошелёк",
+"баланс"
+]
+},
+{
+"file": "65-icon-cart.tgs",
+"name": "ic_cart",
+"emoji": "🛒",
+"keywords": [
+"windrop",
+"корзина",
+"магазин"
+]
+},
+{
+"file": "66-icon-percent.tgs",
+"name": "ic_percent",
+"emoji": "🏷",
+"keywords": [
+"windrop",
+"скидка",
+"процент"
+]
+},
+{
+"file": "67-icon-chart.tgs",
+"name": "ic_chart",
+"emoji": "📈",
+"keywords": [
+"windrop",
+"рост",
+"статистика"
+]
+},
+{
+"file": "68-icon-gold.tgs",
+"name": "ic_gold",
+"emoji": "🥇",
+"keywords": [
+"windrop",
+"первое",
+"место"
+]
+},
+{
+"file": "69-icon-silver.tgs",
+"name": "ic_silver",
+"emoji": "🥈",
+"keywords": [
+"windrop",
+"второе",
+"место"
+]
+},
+{
+"file": "70-icon-bronze.tgs",
+"name": "ic_bronze",
+"emoji": "🥉",
+"keywords": [
+"windrop",
+"третье",
+"место"
+]
+},
+{
+"file": "71-icon-diamond.tgs",
+"name": "ic_diamond",
+"emoji": "🏅",
+"keywords": [
+"windrop",
+"медаль",
+"алмаз"
+]
+},
+{
+"file": "72-icon-user.tgs",
+"name": "ic_user",
+"emoji": "👤",
+"keywords": [
+"windrop",
+"профиль"
+]
+},
+{
+"file": "73-icon-users.tgs",
+"name": "ic_users",
+"emoji": "👥",
+"keywords": [
+"windrop",
+"друзья",
+"рефералы"
+]
+},
+{
+"file": "74-icon-hand.tgs",
+"name": "ic_hand",
+"emoji": "👋",
+"keywords": [
+"windrop",
+"привет"
+]
+},
+{
+"file": "75-icon-devil.tgs",
+"name": "ic_devil",
+"emoji": "😈",
+"keywords": [
+"windrop",
+"дерзко"
+]
+},
+{
+"file": "76-icon-sparkle.tgs",
+"name": "ic_sparkle",
+"emoji": "✨",
+"keywords": [
+"windrop",
+"новое",
+"блеск"
+]
+},
+{
+"file": "77-icon-clock.tgs",
+"name": "ic_clock",
+"emoji": "🕐",
+"keywords": [
+"windrop",
+"время"
+]
+},
+{
+"file": "78-icon-hourglass.tgs",
+"name": "ic_hourglass",
+"emoji": "⏳",
+"keywords": [
+"windrop",
+"ждём"
+]
+},
+{
+"file": "79-icon-refresh.tgs",
+"name": "ic_refresh",
+"emoji": "🔄",
+"keywords": [
+"windrop",
+"обновить"
+]
+},
+{
+"file": "80-icon-gear.tgs",
+"name": "ic_gear",
+"emoji": "⚙️",
+"keywords": [
+"windrop",
+"настройки"
+]
+},
+{
+"file": "81-icon-settings.tgs",
+"name": "ic_settings",
+"emoji": "🎚",
+"keywords": [
+"windrop",
+"параметры"
+]
+},
+{
+"file": "82-icon-pencil.tgs",
+"name": "ic_pencil",
+"emoji": "✏️",
+"keywords": [
+"windrop",
+"изменить"
+]
+},
+{
+"file": "83-icon-doc.tgs",
+"name": "ic_doc",
+"emoji": "📄",
+"keywords": [
+"windrop",
+"правила",
+"документ"
+]
+},
+{
+"file": "84-icon-key.tgs",
+"name": "ic_key",
+"emoji": "🔑",
+"keywords": [
+"windrop",
+"ключ",
+"доступ"
+]
+}
+]
