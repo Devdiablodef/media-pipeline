@@ -1,0 +1,19 @@
+{
+  "cat": {
+    "model": "ru_RU-ruslan-medium",
+    "pitch": 1.18,
+    "speed": 1.05
+  },
+  "dog": {
+    "model": "ru_RU-dmitri-medium",
+    "pitch": 0.9,
+    "speed": 0.95
+  },
+  "narrator": {
+    "engine": "vosk",
+    "model": "vosk-model-tts-ru-0.7-multi",
+    "speaker": 4,
+    "speed": 0.92,
+    "pitch": 1.0
+  }
+}
