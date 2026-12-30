@@ -1,0 +1,80 @@
+{
+  "_": "Аккаунты TikTok в Zernio. main — ферма и всё остальное (SHM_PROJECT); town — серии «В этом городе» (файлы и id с town_); bit8 — 8-бит истории (id с bit8_, папка Диска 8BitStories, «8 бит» / «8bit» в имени файла и подписи к видео, тема «Maker.GPT analytics»); surv — AliveTommorow, серии «Дожить до утра», выживание и лайфхаки (id с surv_, папка Диска «Дожить до утра», «дожить до утра» или «лайфхак» в имени файла и подписи). shad — ShadowCube, «Моя тень — злодей» (id с shad_, папка Диска «Тень в кубе»). Пока username пустой, аккаунт не подключён: его нет ни в панели, ни в статистике, а его серии считаются основными. На панели публикации аккаунт можно сменить кнопкой. tag — главный хештег аккаунта (если не задан, это username); tags — обязательные; extra — добавляются к описанию новых видео. Хештег и упоминание другого аккаунта из подписи убираются (tt_accounts.retag). clean — без баннера выходит без #WinDrop и без пометки «рекламный контент». ai — ставить ли пометку «создано ИИ», если её не выбрали на панели. folder — папка на Диске. key — в каком секрете ключ Zernio (по умолчанию ZERNIO_API_KEY). id можно не писать: тогда аккаунт ищется по username во всех ключах (ZERNIO_API_KEY, _2, _3). ОТЛЁЖКА: двое суток после подключения в Zernio публикаций нет (tt_accounts.rest_until, время берётся из id); rested: true — владелец сам снял её с аккаунта.",
+  "main": {
+    "id": "6b24717f6b4c3442c4c836c6",
+    "username": "shm_project",
+    "name": "SHM_PROJECT",
+    "tags": [
+      "#shm_project",
+      "#WinDrop"
+    ],
+    "clean": false,
+    "ai": true
+  },
+  "town": {
+    "id": "6b281db513d4a69a9d26d46c",
+    "username": "mogglox",
+    "name": "Mogg City",
+    "tags": [
+      "#mogglox",
+      "#WinDrop"
+    ],
+    "clean": true,
+    "ai": false
+  },
+  "bit8": {
+    "id": "6b2b0803442c6f9eb96f4718",
+    "key": "ZERNIO_API_KEY_2",
+    "username": "8bitanim",
+    "name": "8BitAnim",
+    "tag": "8BitStories",
+    "tags": [
+      "#8BitStories",
+      "#WinDrop"
+    ],
+    "extra": [
+      "#8bit",
+      "#pixelart"
+    ],
+    "clean": true,
+    "ai": false,
+    "folder": "8BitStories"
+  },
+  "surv": {
+    "id": "6b300c6c10d8a5024a4c137d",
+    "key": "ZERNIO_API_KEY_2",
+    "username": "alivetommorow",
+    "name": "AliveTommorow",
+    "tag": "дожитьдоутра",
+    "tags": [
+      "#дожитьдоутра",
+      "#WinDrop"
+    ],
+    "extra": [
+      "#выживание",
+      "#лайфхаки"
+    ],
+    "clean": true,
+    "ai": true,
+    "folder": "Дожить до утра",
+    "rested": true
+  },
+  "shad": {
+    "id": "6b3085bbbd4eb78dc459ecee",
+    "key": "ZERNIO_API_KEY_3",
+    "username": "shdcube",
+    "name": "ShadowCube",
+    "tag": "ShadowCube",
+    "tags": [
+      "#ShadowCube",
+      "#WinDrop"
+    ],
+    "extra": [
+      "#анимация",
+      "#мультсериал"
+    ],
+    "clean": true,
+    "ai": true,
+    "folder": "Тень в кубе"
+  }
+}

@@ -1,0 +1,158 @@
+[
+{
+"file": "01-hi.tgs",
+"name": "hi",
+"emoji": "👋",
+"keywords": [
+"windrop",
+"привет"
+]
+},
+{
+"file": "02-izi.tgs",
+"name": "izi",
+"emoji": "😎",
+"keywords": [
+"windrop",
+"изи",
+"легко"
+]
+},
+{
+"file": "03-thanks.tgs",
+"name": "thanks",
+"emoji": "❤️",
+"keywords": [
+"windrop",
+"спасибо",
+"от",
+"души"
+]
+},
+{
+"file": "04-top.tgs",
+"name": "top",
+"emoji": "👍",
+"keywords": [
+"windrop",
+"топ",
+"класс"
+]
+},
+{
+"file": "05-wait.tgs",
+"name": "wait",
+"emoji": "⏳",
+"keywords": [
+"windrop",
+"ждём"
+]
+},
+{
+"file": "06-cry.tgs",
+"name": "cry",
+"emoji": "😭",
+"keywords": [
+"windrop",
+"не",
+"фарт"
+]
+},
+{
+"file": "07-angry.tgs",
+"name": "angry",
+"emoji": "😡",
+"keywords": [
+"windrop",
+"где",
+"дроп"
+]
+},
+{
+"file": "08-shock.tgs",
+"name": "shock",
+"emoji": "😱",
+"keywords": [
+"windrop",
+"что",
+"шок"
+]
+},
+{
+"file": "09-sleep.tgs",
+"name": "sleep",
+"emoji": "😴",
+"keywords": [
+"windrop",
+"спать"
+]
+},
+{
+"file": "10-go.tgs",
+"name": "go",
+"emoji": "🚀",
+"keywords": [
+"windrop",
+"погнали"
+]
+},
+{
+"file": "11-okup.tgs",
+"name": "okup",
+"emoji": "🤑",
+"keywords": [
+"windrop",
+"окуп",
+"деньги"
+]
+},
+{
+"file": "12-raffle.tgs",
+"name": "raffle",
+"emoji": "🎟",
+"keywords": [
+"windrop",
+"розыгрыш",
+"билет"
+]
+},
+{
+"file": "13-zanos.tgs",
+"name": "zanos",
+"emoji": "🎰",
+"keywords": [
+"windrop",
+"занос",
+"слот"
+]
+},
+{
+"file": "14-drop.tgs",
+"name": "drop",
+"emoji": "🔥",
+"keywords": [
+"windrop",
+"дроп",
+"кейс"
+]
+},
+{
+"file": "15-pay.tgs",
+"name": "pay",
+"emoji": "💸",
+"keywords": [
+"windrop",
+"выплата"
+]
+},
+{
+"file": "16-views.tgs",
+"name": "views",
+"emoji": "📈",
+"keywords": [
+"windrop",
+"залетело",
+"просмотры"
+]
+}
+]

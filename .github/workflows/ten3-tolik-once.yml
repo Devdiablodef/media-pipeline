@@ -1,0 +1,46 @@
+name: "Тень в кубе · реплики Толика 07–12"
+on:
+  push:
+    branches: ["voice/tolik-07-12"]
+    paths: ["creatives/ten3-tolik-07-12/lines.json"]
+permissions:
+  contents: write
+concurrency:
+  group: tts-lines
+  cancel-in-progress: false
+jobs:
+  voice:
+    if: github.repository == 'Devdiablodef/media-pipeline' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      DIR: creatives/ten3-tolik-07-12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: voice/tolik-07-12
+      - name: Check fixed input and script
+        run: |
+          set -eu
+          test "$(git hash-object scripts/tts_eleven.py)" = "7ea4a0289e99ff813470b3fd4afce658c75f1295"
+          test ! -e "$DIR/voice/tolik.mp3"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          data = json.loads((Path(os.environ['DIR'])/'lines.json').read_text())
+          assert len(data)==1 and data[0]['file']=='tolik'
+          assert data[0]['model']=='eleven_v4'
+          assert 0 < len(data[0]['text']) <= 480
+          PY
+          python3 -m pip install requests==2.32.5
+      - name: Одна запись через ElevenLabs
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+        run: python3 scripts/tts_eleven.py "$DIR/lines.json" "$DIR/voice"
+      - name: Сохранить только запись и таймкоды в этой ветке
+        run: |
+          git config user.name farm-bot
+          git config user.email farm-bot@users.noreply.github.com
+          git add -- "$DIR/voice/tolik.mp3" "$DIR/voice/tolik.json"
+          git commit -m 'Толик · озвучка 07–12'
+          git push origin HEAD:refs/heads/voice/tolik-07-12

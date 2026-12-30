@@ -1,0 +1,59 @@
+name: tg-stats
+
+# Статистика аккаунтов TikTok → тема «Статистика». По команде /stats (текстом).
+# Ежедневно в 00:00 МСК — таблица по видео со сводкой по аккаунту: её запускает таймер бота (bot/worker.js → tg_statvideo, daily).
+# /statvideo — сводка по каналам и таблица последних видео каждого (просмотры, лайки, комменты, репосты, ER) в тему, где написали команду.
+# Каналы — из config/tiktok-accounts.json. Повторный запуск daily за тот же день сравнивает со вчерашней таблицей, а не с самой собой.
+on:
+  repository_dispatch:
+    types: [tg_stats, tg_statvideo]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "stats — сводка текстом, videos — таблица по видео, daily — ежедневная таблица (как в 00:00)"
+        type: choice
+        options: [stats, videos, daily]
+        default: stats
+
+# Та же очередь, что у фермы: обе обновляют refresh-токены, параллельно нельзя.
+concurrency:
+  group: farm
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q requests==2.32.5 yt-dlp
+      - run: python3 scripts/tg_stats.py $([ "$MODE" = videos ] && echo --videos) $([ "$MODE" = daily ] && echo --videos --daily)
+        env:
+          MODE: ${{ github.event.action == 'tg_statvideo' && 'videos' || inputs.mode || 'stats' }}
+          PAYLOAD: ${{ toJson(github.event.client_payload) }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ vars.TG_CHAT_ID }}
+          TG_TOPIC_STATS: ${{ vars.TG_TOPIC_STATS }}
+          GH_PAT: ${{ secrets.GH_PAT }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}      # второй канал (Mogg City): подписчики и лайки
+          ZERNIO_API_KEY_2: ${{ secrets.ZERNIO_API_KEY_2 }}
+          ZERNIO_API_KEY_3: ${{ secrets.ZERNIO_API_KEY_3 }}
+          TT_REFRESH_TOKEN: ${{ secrets.TT_REFRESH_TOKEN }}
+          TT_REFRESH_TOKEN_2: ${{ secrets.TT_REFRESH_TOKEN_2 }}
+          TT_REFRESH_TOKEN_3: ${{ secrets.TT_REFRESH_TOKEN_3 }}
+          TT_REFRESH_TOKEN_4: ${{ secrets.TT_REFRESH_TOKEN_4 }}
+          TT_REFRESH_TOKEN_5: ${{ secrets.TT_REFRESH_TOKEN_5 }}
+      - name: Сохранить историю
+        run: |
+          git config user.name "farm-bot"
+          git config user.email "farm-bot@users.noreply.github.com"
+          git add stats/
+          git diff --cached --quiet && exit 0
+          git commit -m "stats: $(date -u +%F)"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          exit 1
