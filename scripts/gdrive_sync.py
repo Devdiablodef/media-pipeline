@@ -20,6 +20,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import botline  # noqa: E402
 import describe  # noqa: E402
+import drive_cleanup  # noqa: E402
 import gdrive  # noqa: E402
 import tg  # noqa: E402
 import voice_stage  # noqa: E402
@@ -276,6 +277,10 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
                 chat, ack,
                 f"📂 На Google Диске нет новых и заменённых серий —{extra} всего видео в папке: {len(videos)}, ранее разобрано: {len(seen)}.",
             )
+        try:
+            drive_cleanup.run()
+        except Exception as ce:  # noqa: BLE001
+            log(f"drive_cleanup warning: {ce}")
         return
 
     batch = pending[: max(1, max_items)]
@@ -368,6 +373,10 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
         rest = len(pending) - len(batch)
         tail = f"\nОсталось в очереди на Диске: {rest} (отправь /drive ещё раз или дождитесь автопроверки)." if rest > 0 else ""
         tg.edit_text(chat, ack, f"✅ Разобрано с Google Диска ({len(done_links)}): {', '.join(done_links)}{tail}")
+    try:
+        drive_cleanup.run()
+    except Exception as ce:  # noqa: BLE001
+        log(f"drive_cleanup warning: {ce}")
 
 
 def main():

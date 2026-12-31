@@ -55,6 +55,7 @@ jobs:
           INPUT_FOLDER: ${{ inputs.folder }}
           GDRIVE_WEBAPP_URL: ${{ secrets.GDRIVE_WEBAPP_URL }}
           GDRIVE_FOLDER: ${{ secrets.GDRIVE_FOLDER || vars.GDRIVE_FOLDER }}
+          DRIVE_KEEP_DAYS: ${{ vars.DRIVE_KEEP_DAYS || secrets.DRIVE_KEEP_DAYS || '3' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ vars.TG_CHAT_ID || secrets.TG_CHAT_ID }}

@@ -15,6 +15,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import banner  # noqa: E402
 import describe  # noqa: E402
+import drive_cleanup  # noqa: E402
 import gdrive  # noqa: E402
 import gdrive_sync  # noqa: E402
 import serial_post  # noqa: E402
@@ -126,9 +127,11 @@ def publish(title: str, eps: list[tuple[int, dict]], channel: str, chats: list[s
             cover = describe.make_cover(describe.frame_at(v, sec), "|".join(x for x in (f"Серия {n}", " ".join(w[:k]), " ".join(w[k:])) if x), os.path.join(work, f"{n}.jpg"))
             have[str(n)] = serial_post.stage(chats[0], v, cover)
         s = {"title": title, "emoji": "🎬", "tiktok": "shm_project", "name": "SHM_PROJECT"}
+        now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
         for i, (a, b) in enumerate(split([n for n, _ in eps])):
-            old = (state.get(key(title)) or {}).get("done", 0)
-            state[key(title)] = {**(state.get(key(title)) or {}), "done": b, "told": ""}
+            cur = dict(state.get(key(title)) or {})
+            old, old_at = cur.get("done", 0), dict(cur.get("posted_at") or {})
+            state[key(title)] = {**cur, "done": b, "told": "", "posted_at": {**old_at, **{str(n): now_iso for n in range(a, b + 1)}}}
             save(state, f"{title}, серии {a}–{b}")
             try:
                 m = serial_post.send(channel, s, {"from": a, "to": b, "text": text if first and i == 0 else ""}, have)
@@ -136,6 +139,7 @@ def publish(title: str, eps: list[tuple[int, dict]], channel: str, chats: list[s
                 if "связь оборвалась" in str(e):
                     raise RuntimeError(f"связь с Telegram оборвалась на сериях {a}–{b}. Посмотри в канале: если поста нет, напиши Claude") from None
                 state[key(title)]["done"] = old      # Telegram ответил отказом: пост точно не вышел
+                state[key(title)]["posted_at"] = old_at
                 save(state, f"{title}: серии {a}–{b} не вышли")
                 raise
             print("пост", a, b, "сообщений:", len(m), flush=True)
@@ -169,6 +173,11 @@ def main():
             save(state, f"{title}: вопрос")
             say(f"⚠️ Сериал «{title}» в канал пока не вышел: {why}.")
         print(title, "—", why or "рано или нечего")
+    if not p.get("dry"):
+        try:
+            drive_cleanup.run()
+        except Exception as ce:  # noqa: BLE001
+            print("drive_cleanup warning:", ce)
 
 
 if __name__ == "__main__":

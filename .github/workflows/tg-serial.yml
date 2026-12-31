@@ -44,6 +44,7 @@ jobs:
           DRY: ${{ inputs.dry }}
           GDRIVE_WEBAPP_URL: ${{ secrets.GDRIVE_WEBAPP_URL }}
           GDRIVE_FOLDER: ${{ secrets.GDRIVE_FOLDER || vars.GDRIVE_FOLDER }}
+          DRIVE_KEEP_DAYS: ${{ vars.DRIVE_KEEP_DAYS || secrets.DRIVE_KEEP_DAYS || '3' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
