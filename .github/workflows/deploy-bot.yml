@@ -114,30 +114,34 @@ jobs:
           sleep 3
           curl -s "https://api.telegram.org/bot$T/getWebhookInfo" | jq -c '.result | {url, pending_update_count, last_error_message}'
           python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
           import hashlib, json, os, urllib.request
           url = os.environ["URL"].rstrip("/") + "/gate"
           wh = hashlib.sha256((os.environ["TG_BOT_TOKEN"].strip() + ":webhook").encode()).hexdigest()[:48]
-          hdr = {"Accept": "application/vnd.github+json", "Authorization": "Bearer " + os.environ["GH_PAT"].strip()}
+          ua = {"User-Agent": "farm-bot/1.0"}
+          hdr = {**ua, "Accept": "application/vnd.github+json", "Authorization": "Bearer " + os.environ["GH_PAT"].strip()}
           try:
-              rel = json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/voice-staging", headers=hdr), timeout=20))
+              rels = json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases?per_page=20", headers=hdr), timeout=20))
+              rel = next(r for r in rels if r.get("tag_name") == "voice-staging")
               assets = []
               for page in range(1, 6):
                   chunk = json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/{rel['id']}/assets?per_page=100&page={page}", headers=hdr), timeout=20))
                   assets += chunk
                   if len(chunk) < 100:
                       break
+              msgs = [a["browser_download_url"] for a in assets if (a.get("name") or "").startswith("msg_") and (a.get("name") or "").endswith(".json")]
+              def load_msg(u):
+                  return json.load(urllib.request.urlopen(urllib.request.Request(u, headers=ua), timeout=20))
               seen = {}
-              for a in assets:
-                  n = a.get("name") or ""
-                  if n.startswith("msg_") and n.endswith(".json"):
-                      m = json.load(urllib.request.urlopen(urllib.request.Request(a["url"], headers={**hdr, "Accept": "application/octet-stream"}), timeout=20))
+              with ThreadPoolExecutor(16) as ex:
+                  for m in ex.map(load_msg, msgs):
                       if not m.get("posted") and str(m.get("id") or "").startswith("gd_") and m.get("account") in ("shad", "bit8", "surv"):
                           seen[m["id"]] = (int(m.get("caption_msg_id") or 0), m["account"], m["id"], str(m.get("title") or m["id"]))
               for mid, acc, iid, title in sorted(seen.values()):
                   body = json.dumps({"key": "0:0", "act": "queue", "acc": acc, "id": iid, "mid": mid, "title": title}).encode()
-                  urllib.request.urlopen(urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": wh}), timeout=15)
+                  urllib.request.urlopen(urllib.request.Request(url, data=body, headers={**ua, "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": wh}), timeout=15)
               print("Восстановлено в очередь автопубликации из voice-staging:", len(seen))
           except Exception as e:
-              print("queue sync note:", type(e).__name__)
+              print("queue sync note:", type(e).__name__, getattr(e, "code", ""))
           PY
           echo "Готово. Бот: https://t.me/$(curl -s "https://api.telegram.org/bot$T/getMe" | jq -r .result.username)"
