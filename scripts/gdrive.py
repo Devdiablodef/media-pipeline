@@ -49,7 +49,7 @@ def log(*a):
 
 
 def enabled() -> bool:
-    return bool((os.environ.get("GDRIVE_WEBAPP_URL") or "").strip())
+    return (os.environ.get("GDRIVE_WEBAPP_URL") or "").strip().startswith("https://")
 
 
 def route(name: str, item_id: str = "", when: dt.date | None = None) -> str:
@@ -229,11 +229,21 @@ def main():
     ap.add_argument("--ping", action="store_true")
     a = ap.parse_args()
     if a.ping:
-        if not enabled():
-            sys.exit("GDRIVE_WEBAPP_URL не задан")
-        res = ping()
-        print(json.dumps(res, ensure_ascii=False))
-        sys.exit(0 if res.get("ok") else 1)
+        if enabled():
+            res = ping()
+            print(json.dumps(res, ensure_ascii=False))
+            sys.exit(0 if res.get("ok") else 1)
+        folder_ref = (os.environ.get("GDRIVE_FOLDER") or "").strip()
+        if folder_ref:
+            m = re.search(r"/folders/([a-zA-Z0-9_-]{15,})", folder_ref) or re.search(r"([a-zA-Z0-9_-]{20,})", folder_ref)
+            fid = m.group(1) if m else ""
+            if not fid:
+                sys.exit("Не удалось извлечь ID папки из GDRIVE_FOLDER")
+            import gdown
+            files = gdown.download_folder(url=f"https://drive.google.com/drive/folders/{fid}", skip_download=True, quiet=True, remaining_ok=True) or []
+            print(json.dumps({"ok": True, "mode": "folder_readonly", "files": len(files)}, ensure_ascii=False))
+            sys.exit(0)
+        sys.exit("Не задан корректный https:// URL в GDRIVE_WEBAPP_URL или GDRIVE_FOLDER")
     if a.farm:
         return run_farm(a.farm)
     if not a.video:

@@ -49,9 +49,16 @@ def source_file_id(item_id: str) -> str:
 
 
 def resolve_drive_id(fid_or_hash: str) -> str:
-    if not fid_or_hash or not fid_or_hash.startswith("h_") or not gdrive.enabled():
+    if not fid_or_hash or not fid_or_hash.startswith("h_"):
         return fid_or_hash
-    for f in gdrive.list_videos():
+    if gdrive.enabled():
+        vids = gdrive.list_videos()
+    elif (os.environ.get("GDRIVE_FOLDER") or "").strip():
+        import gdrive_sync
+        vids = gdrive_sync.list_drive_videos(gdrive_sync.extract_folder_id(os.environ["GDRIVE_FOLDER"]))
+    else:
+        return fid_or_hash
+    for f in vids:
         if ("h_" + hashlib.sha256(f["id"].encode("utf-8")).hexdigest()[:24]) == fid_or_hash:
             return f["id"]
     return ""

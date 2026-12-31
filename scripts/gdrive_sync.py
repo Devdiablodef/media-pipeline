@@ -117,7 +117,7 @@ def _list_via_html(folder_id: str, prefix: str = "", depth: int = 0) -> list[dic
 def _list_via_webapp() -> list[dict] | None:
     """Список через наш Apps Script (scripts/gdrive_appscript.gs, ?action=list): с размером и датой изменения файла."""
     url = (os.environ.get("GDRIVE_WEBAPP_URL") or "").strip()
-    if not url:
+    if not url.startswith("https://"):
         return None
     try:
         r = requests.get(url, params={"action": "list"}, timeout=90)
