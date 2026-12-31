@@ -150,7 +150,10 @@ def list_drive_videos(folder_id: str) -> list[dict]:
         import gdown
 
         url = f"https://drive.google.com/drive/folders/{folder_id}"
-        files = gdown.download_folder(url=url, skip_download=True, quiet=True, remaining_ok=True) or []
+        try:
+            files = gdown.download_folder(url=url, skip_download=True, quiet=True) or []
+        except TypeError:
+            files = gdown.download_folder(url=url, skip_download=True, quiet=True, remaining_ok=True) or []
         for f in files:
             fid = getattr(f, "id", None)
             rel_path = getattr(f, "path", None) or getattr(f, "local_path", None) or ""

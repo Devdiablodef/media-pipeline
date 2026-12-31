@@ -240,8 +240,16 @@ def main():
             if not fid:
                 sys.exit("Не удалось извлечь ID папки из GDRIVE_FOLDER")
             import gdown
-            files = gdown.download_folder(url=f"https://drive.google.com/drive/folders/{fid}", skip_download=True, quiet=True, remaining_ok=True) or []
-            print(json.dumps({"ok": True, "mode": "folder_readonly", "files": len(files)}, ensure_ascii=False))
+            try:
+                files = gdown.download_folder(url=f"https://drive.google.com/drive/folders/{fid}", skip_download=True, quiet=True) or []
+            except TypeError:
+                files = gdown.download_folder(url=f"https://drive.google.com/drive/folders/{fid}", skip_download=True, quiet=True, remaining_ok=True) or []
+            if not files:
+                r = requests.get(f"https://drive.google.com/embeddedfolderview?id={fid}#list", headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+                if r.status_code != 200 or "ServiceLogin" in r.text:
+                    sys.exit("Папка Google Диска недоступна или закрыта")
+                files = re.findall(r"/(?:file/d|folders)/([a-zA-Z0-9_-]{15,})", r.text)
+            print(json.dumps({"ok": True, "mode": "folder_readonly", "items": len(files)}, ensure_ascii=False))
             sys.exit(0)
         sys.exit("Не задан корректный https:// URL в GDRIVE_WEBAPP_URL или GDRIVE_FOLDER")
     if a.farm:
