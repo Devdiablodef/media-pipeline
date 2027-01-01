@@ -14,6 +14,7 @@ import re
 import time
 import requests
 
+import manual_check
 import tg
 
 TAG = "voice-staging"
@@ -271,6 +272,11 @@ def fetch_staged(reply_to_id: int, work_dir: str, subs: bool = True) -> dict | N
 
     meta_file = _dl(meta_asset, os.path.join(work_dir, "meta.json"))
     meta = json.load(open(meta_file, encoding="utf-8"))
+    if not meta.get("posted"):
+        found = manual_check.find(meta)      # владелец мог выложить ролик сам
+        if found:
+            mark_staged_posted(meta, found)
+            meta = {**meta, "posted": True, "post_url": found}
     if meta.get("posted"):
         return {
             "id": meta.get("id") or "",
