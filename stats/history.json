@@ -162,6 +162,13 @@
    "likes": 137,
    "videos": 6,
    "views": 2945
+  },
+  {
+   "date": "2027-01-02",
+   "followers": 4,
+   "likes": 137,
+   "videos": 6,
+   "views": 2945
   }
  ],
  "zernio:6b2b0803442c6f9eb96f4718": [
@@ -234,6 +241,13 @@
    "likes": 20,
    "videos": 15,
    "views": 1941
+  },
+  {
+   "date": "2027-01-02",
+   "followers": 1,
+   "likes": 20,
+   "videos": 15,
+   "views": 1941
   }
  ],
  "zernio:6b300c6c10d8a5024a4c137d": [
@@ -278,6 +292,13 @@
    "likes": 23,
    "videos": 9,
    "views": 1605
+  },
+  {
+   "date": "2027-01-02",
+   "followers": 2,
+   "likes": 24,
+   "videos": 10,
+   "views": 1605
   }
  ],
  "zernio:6b3085bbbd4eb78dc459ecee": [
@@ -315,6 +336,13 @@
    "likes": 24,
    "videos": 2,
    "views": 0
+  },
+  {
+   "date": "2027-01-02",
+   "followers": 1,
+   "likes": 24,
+   "videos": 3,
+   "views": 0
   }
  ],
  "zernio:6b24717f6b4c3442c4c836c6": [
@@ -329,6 +357,13 @@
    "date": "2027-01-01",
    "followers": 3120,
    "likes": 142759,
+   "videos": 84,
+   "views": null
+  },
+  {
+   "date": "2027-01-02",
+   "followers": 3168,
+   "likes": 145346,
    "videos": 84,
    "views": null
   }
