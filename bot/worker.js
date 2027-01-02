@@ -9,7 +9,7 @@
 
 import { seeChannel, forwardChat, serialButton, serialTick } from "./serial.js";
 import { ownerChat, ownerButton, OWNER_DATA, watchWins, schedule, health, gate, caller, store, freshKeyboard } from "./windrop.js";
-import { autoTick, autoChat, autoButton, autoFail, autoDone, autoHeal, menu, manualPost, notify, checksOn, shade, guarded, enqueue, resting } from "./auto.js";
+import { autoTick, autoChat, autoButton, autoFail, autoDone, autoHeal, menu, manualPost, notify, checksOn, shade, guarded, enqueue, resting, loadAccounts, swapping, swapDone } from "./auto.js";
 import { shadowChat, shadowButton, shadowLater, shadowTick } from "./shadow.js";
 import { uniqChat, uniqButton } from "./uniq.js";
 import { contestChat, contestButton, contestTick, contestRoute } from "./contest.js";
@@ -92,7 +92,7 @@ const PANEL_ACC = [                                                        // к
   { key: "surv", name: "AliveTommorow", user: "alivetommorow", tag: "#дожитьдоутра", clean: true, ai: "1" },
   { key: "shad", name: "ShadowCube", user: "shdcube", tag: "#ShadowCube", clean: true, ai: "1" },
 ];
-const UNIQ = { videoLink, users: PANEL_ACC.map((a) => a.user) };
+const UNIQ = { videoLink, get users() { return PANEL_ACC.map((a) => a.user); } };      // ник мог смениться: «🔁 Заменить аккаунт»
 const PANEL_BAN = { 5: { act: "v", kind: "v2", name: "Новый баннер V2" }, 4: { act: "n", kind: "new", name: "Новый баннер" }, 1: { act: "o", kind: "old", name: "Старый баннер" } };
 function bannerWords(b) {
   if (PANEL_BAN[b]) return `${PANEL_BAN[b].name.replace(/^./u, (c) => c.toLowerCase())} в середине`;
@@ -166,11 +166,12 @@ async function cancelButton(cq, env, tgc) {
 // act: done — ролик вышел; fail — не вышел, и точно не ушёл. Ответ again: «ЧЧ:ММ», если это автопубликация и бот повторит её сам.
 async function gateRoute(req, env) {
   if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TG_WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
-  const { key, act, run, acc, dark, at, id, mid, title } = await req.json().catch(() => ({}));
-  if (!/^-?\d+:\d+$/.test(key || "") || !["peek", "go", "fail", "done", "shade", "queue"].includes(act) || !/^\d{0,20}$/.test(run ?? "")) return new Response("bad request", { status: 400 });
+  const { key, act, run, acc, dark, at, id, mid, title, user, tag } = await req.json().catch(() => ({}));
+  if (!/^-?\d+:\d+$/.test(key || "") || !["peek", "go", "fail", "done", "shade", "queue", "swap", "swapfail"].includes(act) || !/^\d{0,20}$/.test(run ?? "")) return new Response("bad request", { status: 400 });
   const ack = Number(key.split(":")[1]);
   if (act === "shade") { await shade(env, acc, dark === true, Number(at) || 0); return Response.json({ v: act }); }
   if (act === "queue") return Response.json({ v: (await enqueue(env, acc, id, Number(mid), title)) ? "ok" : "no" });
+  if (act === "swap" || act === "swapfail") return Response.json({ v: (await swapDone(env, act, { acc, id, user, tag })) ? "ok" : "no" });
   if (act === "fail") return Response.json({ v: act, again: await autoFail(env, ack) });
   if (act === "done") {
     await autoDone(env, ack, acc);
@@ -244,7 +245,8 @@ async function panelButton(cq, env, tgc) {
     return edit(`✖️ «${title}» не опубликована. Чтобы вернуться, сними 👍 и поставь заново.`);
   }
   if (act !== "go") return toast();
-  if (resting(PANEL_ACC[t].key)) return toast(`${PANEL_ACC[t].name} на отлёжке до ${resting(PANEL_ACC[t].key)}: двое суток после подключения публиковать нельзя.`, true);
+  if (resting(PANEL_ACC[t].key)) return toast(`${PANEL_ACC[t].name} на отлёжке до ${resting(PANEL_ACC[t].key)}: сразу после подключения публиковать нельзя.`, true);
+  if (await swapping(env, PANEL_ACC[t].key)) return toast(`${PANEL_ACC[t].name}: аккаунт меняют. Сначала подключи новый.`, true);
   const who = escHtml([cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") || cq.from?.username || "");
   await store(env, "del", `gate:${pm.chat.id}:${pm.message_id}`).catch(() => {});      // «🔁 Повторить» под неудачей: место прошлого запуска свободно
   await toast("Публикую");
@@ -321,6 +323,7 @@ export default {
   // Таймер (bot/wrangler.toml → [triggers]): плановая проверка папки Google Диска.
   // + в 00:00 МСК (21:00 UTC) — ежедневная таблица статистики по видео в тему «Статистика».
   async scheduled(event, env, ctx) {
+    await loadAccounts(env, PANEL_ACC);
     if (event.cron === "* * * * *") { // канал WinDrop: bot/windrop.js
       ctx.waitUntil(watchWins(event.scheduledTime, env));
       ctx.waitUntil(schedule(event.scheduledTime, env));
@@ -343,6 +346,7 @@ export default {
 
   async fetch(req, env) {
     if (new URL(req.url).pathname === "/tiktok-code") return tiktokCode(req, env);
+    if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") === env.TG_WEBHOOK_SECRET) await loadAccounts(env, PANEL_ACC);
     if (new URL(req.url).pathname === "/windrop-health") return health(env);
     if (new URL(req.url).pathname === "/gate") return gateRoute(req, env);
     if (new URL(req.url).pathname === "/contest") return contestRoute(req, env);
