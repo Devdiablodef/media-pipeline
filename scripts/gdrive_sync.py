@@ -220,6 +220,15 @@ def replaced(v: dict, entry: dict) -> bool:
     return bool(pa) and mod > _ts(pa) + timedelta(minutes=2)
 
 
+def warn_daily(chat: str, thread, text: str):
+    """Сбой плановой проверки: пишем в группу раз в день (запуск в 12 часов МСК), а не каждый час."""
+    if chat and datetime.now(timezone.utc).hour == 9:
+        try:
+            tg.send_text(chat, thread, text)
+        except Exception as e:  # noqa: BLE001
+            log(f"не смог сообщить о сбое Диска: {e}")
+
+
 def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
     p = json.loads(payload_json) if payload_json else {}
     chat = (str(p.get("chat_id") or os.environ.get("TG_CHAT_ID") or "")).strip()
@@ -228,11 +237,11 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
     manual = bool(p) and not p.get("auto")  # auto — плановая проверка по таймеру воркера, без лишних сообщений
 
     raw_ref = (folder_ref or os.environ.get("GDRIVE_FOLDER") or DEFAULT_FOLDER).strip()
-    env_fid = extract_folder_id(os.environ["GDRIVE_FOLDER"]) if (os.environ.get("GDRIVE_FOLDER") or "").strip() else ""
-    if env_fid:
-        globals()["DEFAULT_FOLDER_ID"] = env_fid
-    folder_id = extract_folder_id(raw_ref) if raw_ref else ""
     try:
+        env_fid = extract_folder_id(os.environ["GDRIVE_FOLDER"]) if (os.environ.get("GDRIVE_FOLDER") or "").strip() else ""
+        if env_fid:
+            globals()["DEFAULT_FOLDER_ID"] = env_fid
+        folder_id = extract_folder_id(raw_ref) if raw_ref else ""
         videos = list_drive_videos(folder_id)
     except FolderLockedError as le:
         log(str(le))
@@ -240,10 +249,14 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
             tg.edit_text(chat, ack, f"🔒 {tg.esc(str(le))}")
         elif chat and manual:
             tg.send_text(chat, out_thread, f"🔒 {tg.esc(str(le))}")
+        else:
+            warn_daily(chat, out_thread, f"🔒 Серии с Диска не приходят. {tg.esc(str(le))}")
         return
     except Exception as e:
         if chat and ack:
             tg.edit_text(chat, ack, f"❌ Ошибка проверки Google Диска: {tg.esc(str(e)[:260])}")
+        elif not manual:
+            warn_daily(chat, out_thread, f"❌ Серии с Диска не приходят: {tg.esc(str(e)[:260])}")
         raise
 
     seen = load_seen()
