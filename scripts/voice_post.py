@@ -480,8 +480,14 @@ def main():
         print(f"OK: intro={sec}s -> {a.out} ({os.path.getsize(a.out)} bytes)")
     elif a.payload and a.not_started:
         p = json.loads(a.payload)
-        if p.get("ack_id"):
+        if p.get("zernio"):
+            import zernio_swap
+            zernio_swap.sorry(p, "GitHub не смог подготовить запуск")
+        elif p.get("ack_id"):
             say_failed(p, "", RuntimeError("GitHub не смог подготовить запуск"), True, False)
+    elif a.payload and json.loads(a.payload).get("zernio"):      # «🔁 Заменить аккаунт»: едет этим воркфлоу, потому что здесь есть ключи Zernio
+        import zernio_swap
+        zernio_swap.run(json.loads(a.payload))
     elif a.payload:
         run_telegram_voice(a.payload)
     else:
