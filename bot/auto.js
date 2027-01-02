@@ -1,6 +1,6 @@
 // Автопубликация: бот сам выкладывает следующую серию из очереди по расписанию канала (сколько раз в день, во сколько, с каким промежутком)
 // и по разовым таймерам. Между выходами на любых каналах — не меньше часа (GAP, требование владельца 26.12).
-// Включается в личке, по умолчанию выключена. До выхода приходят предупреждения с кнопкой «Не публиковать»: сколько и за сколько минут, выбирают в настройках.
+// Включается в личке, по умолчанию выключена. Каждый канал можно выключить отдельно (настройки, cfg.off). До выхода приходят предупреждения с кнопкой «Не публиковать»: сколько и за сколько минут, выбирают в настройках.
 // «Полная автоматизация»: ни предупреждений, ни вопросов, бот пишет только о сбоях.
 // Сама публикация — та же, что по кнопке «Опубликовать» на панели (launch в worker.js), с кнопкой «Отменить».
 import { store, gate, isOwner, caller, KEY, FARM_KEYBOARD } from "./windrop.js";
@@ -80,6 +80,8 @@ async function conf(env) {
   const ban = Object.fromEntries(PLAN.filter((p) => "banner" in p).map((p) => [p.key, p.banner]));
   return { on: false, full: false, warn: true, lead: 15, times: 1, chk: true, ai: {}, ...c, ban: { ...ban, ...(banner === false ? { main: false } : {}), ...c.ban } };
 }
+// Выходит ли канал по расписанию: общий выключатель (cfg.on) и свой (cfg.off — каналы, которые выключили отдельно)
+const live = (cfg, p) => cfg.on && !cfg.off?.[p.key];
 const warns = (cfg) => cfg.warn && !cfg.full;
 export const checksOn = async (env) => (await conf(env)).chk;             // проверять ли посты на тень (bot/shadow.js)
 const mins = (n) => (n < 60 ? `${n} мин` : `${n / 60} ч`);
@@ -119,7 +121,7 @@ const flying = (cur, now) => cur?.st === "gone" && cur.ack && !cur.done && !cur.
 // Ближайший выход канала: { t, one } или null. skip — сколько сегодняшних выходов уже заменили ручные публикации
 function upcoming(p, cfg, cur, list, now, skip = 0) {
   const s = sched(p, cfg), day = dayOf(now), out = list.map((t) => ({ t, one: true }));
-  if (cfg.on && p.from) {
+  if (live(cfg, p) && p.from) {
     const first = p.from > day ? atMs(p.from, "00:00") : now, last = lastOf(cur, day);
     const all = [0, 1, 2].flatMap((k) => timesOf(s).map((x) => atMs(dayOf(first + k * 86400e3), x))).filter((t) => t > last && t >= Math.max(s.set || 0, restUntil(p.key)));
     const k = Math.min(skip, all.filter((t) => dayOf(t) === day).length), rest = all.slice(k);
@@ -165,7 +167,7 @@ async function recheck(env, p, h, t, now) {
 async function rival(env, cfg, t) {
   const at = await pubs(env);
   for (const q of PLAN) {
-    const plan = cfg.on && q.from ? [-1, 0, 1].map((k) => dayOf(t + k * 86400e3)).filter((d) => d >= q.from).flatMap((d) => timesOf(sched(q, cfg)).map((x) => atMs(d, x))) : [];
+    const plan = live(cfg, q) && q.from ? [-1, 0, 1].map((k) => dayOf(t + k * 86400e3)).filter((d) => d >= q.from).flatMap((d) => timesOf(sched(q, cfg)).map((x) => atMs(d, x))) : [];
     const cur = await store(env, "get", `auto:day:${q.key}`);
     const hit = [...plan, ...(await ones(env, q.key)), cur?.st === "wait" ? cur.at : 0, at[q.key] || 0].find((x) => Math.abs(x - t) < GAP * MIN);
     if (hit) return { q, hit };
@@ -219,7 +221,7 @@ export async function autoTick(now, env, deps) {
   await lowStock(env, all, now);
   for (const p of all) {
     const slot = `auto:day:${p.key}`, cur = await store(env, "get", slot), list = await ones(env, p.key);
-    if (!cfg.on && !list.length && !cur?.one) continue;                    // выключена: работают только разовые таймеры
+    if (!live(cfg, p) && !list.length && !cur?.one) continue;              // выключена: работают только разовые таймеры
     const say = async (text, reply_markup) => {                            // хватит, если дошло хотя бы одному
       const got = await Promise.all(notify(env).map((chat_id) => tg("sendMessage", { chat_id, text, ...(reply_markup ? { reply_markup } : {}) })));
       return got.find((r) => r?.result);
@@ -235,7 +237,7 @@ export async function autoTick(now, env, deps) {
       continue;
     }
     if (hold?.st === "dark") continue;
-    if (cur?.st === "wait" && (cfg.on || cur.one)) {
+    if (cur?.st === "wait" && (live(cfg, p) || cur.one)) {
       if (now < cur.at) {
         const k = warns(cfg) ? dueWarns(cfg, cur.at, now) : 0;
         if (k <= (cur.sent || 0)) continue;
@@ -322,7 +324,7 @@ const useManual = async (env, key, k) => { const m = await store(env, "get", `au
 // Запуск ушёл, а до отправки ролика так и не дошёл (раннер завис, задание отменили). Занимаем место публикации первыми:
 // опоздавший запуск увидит отмену и не выложит, поэтому повтор безопасен. Место уже занято — ролик ушёл или его отменил человек, не трогаем.
 async function hung(env, p, cur, now, cfg, tg) {
-  if (!(cfg.on || cur.one) || !cur.ack || cur.seen || cur.done || now < (cur.went || cur.at) + HUNG * MIN) return;
+  if (!(live(cfg, p) || cur.one) || !cur.ack || cur.seen || cur.done || now < (cur.went || cur.at) + HUNG * MIN) return;
   const slot = `auto:day:${p.key}`, chat_id = Number(env.TG_CHAT_ID), tries = cur.tries || 1;
   if ((await gate(env, `${chat_id}:${cur.ack}`, "peek")) || (await gate(env, `${chat_id}:${cur.ack}`, "cancel")) !== "cancel") return store(env, "put", slot, { ...cur, seen: 1 });
   const more = tries < TRIES && dayOf(now + MIN) === cur.d;
@@ -351,7 +353,7 @@ export async function autoFail(env, ack, now = Date.now()) {
     if (cur?.d !== day || cur.st !== "gone" || cur.ack !== ack || !ack) continue;
     await mark(env, p.key, 0);
     await store(env, "put", slot, { ...cur, seen: 1 });                    // ответ получен: повтора не будет — следующий выход не ждёт
-    if (!((await conf(env)).on || cur.one) || (cur.tries || 1) >= TRIES || dayOf(now + AGAIN * MIN) !== day) return null;
+    if (!(live(await conf(env), p) || cur.one) || (cur.tries || 1) >= TRIES || dayOf(now + AGAIN * MIN) !== day) return null;
     const at = now + AGAIN * MIN;
     await store(env, "del", `auto:fired:${cur.id}`);
     await store(env, "put", slot, { ...cur, st: "wait", at, ack: null, err: null, tries: (cur.tries || 1) + 1, sent: 99 });
@@ -367,11 +369,13 @@ function settings(cfg, acc) {
   return {
     text: `⚙️ Настройки автопубликации\n\n${how(cfg)}\n\n` + (cfg.full ? "О сбоях всё равно напишу. Остановить ролик можно кнопкой «Отменить» в группе, пока он не ушёл."
       : cfg.warn ? "Первый ряд с галочкой: за сколько до выхода. Второй: сколько раз. Несколько предупреждений делят это время поровну." : "Ролики выходят по расписанию молча. Если серия не вышла, на другой день спрошу, что с ней делать.")
-      + (cfg.chk ? "\n\n🩺 Каждый пост проверяю на тень через час и через четыре. Пишу, только если она есть." : ""),
+      + (cfg.chk ? "\n\n🩺 Каждый пост проверяю на тень через час и через четыре. Пишу, только если она есть." : "")
+      + `\n\n🟢 Каждый канал включается отдельно. Разовые выходы и публикация кнопкой работают и на выключенном.${cfg.on ? "" : "\n🔴 Сейчас автопубликация выключена целиком: включи её в главном меню, иначе не выйдет ни один канал."}`,
     reply_markup: { inline_keyboard: [
       [{ text: `${cfg.full ? "🟢" : "⬜️"} Полная автоматизация: ${onoff(cfg.full)}`, callback_data: `au:full:${cfg.full ? 0 : 1}` }],
       ...(cfg.full ? [] : [[{ text: `${cfg.warn ? "🔔" : "🔕"} Предупреждения: ${onoff(cfg.warn)}`, callback_data: `au:warn:${cfg.warn ? 0 : 1}` }]]),
       ...(warns(cfg) ? [pick1("lead", LEAD, cfg.lead, mins), pick1("times", TIMES, cfg.times, (x) => (x === 1 ? "1 раз" : `${x} раза`))] : []),
+      ...PLAN.map((p) => [p, !cfg.off?.[p.key]]).map(([p, on]) => [{ text: `${on ? "🟢" : "🔴"} Автопубликация, ${p.name}: ${onoff(on)}`, callback_data: `au:ch:${p.key}:${on ? 0 : 1}` }]),
       ...PLAN.filter((p) => "banner" in p).map((p) => [{ text: `${cfg.ban[p.key] ? "🟩" : "⬜️"} Баннер V2, ${p.name}: ${onoff(cfg.ban[p.key])}`, callback_data: `au:ban:${p.key}:${cfg.ban[p.key] ? 0 : 1}` }]),
       ...PLAN.map((p) => [p, aiOf(p, cfg, acc) === "1"]).map(([p, on]) => [{ text: `${on ? "🤖" : "⬜️"} Пометка ИИ, ${p.name}: ${onoff(on)}`, callback_data: `au:ai:${p.key}:${on ? 0 : 1}` }]),
       [{ text: `${cfg.chk ? "🩺" : "⬜️"} Проверка на тень: ${onoff(cfg.chk)}`, callback_data: `au:chk:${cfg.chk ? 0 : 1}` }],
@@ -390,13 +394,13 @@ export async function menu(env, deps, now = Date.now()) {
     if (!next || cards.old) old = true;
     if (!next) for (const q of p.queue) if (!next && !(await store(env, "get", `auto:skip:${q[0]}`))) next = { item: q };      // и копии нет: показываем по плану
     next ||= { empty: true };
-    const cur = await store(env, "get", `auto:day:${p.key}`), list = await ones(env, p.key), wait = cur?.st === "wait" && (cfg.on || cur.one) && now < cur.at + 60 * MIN;
+    const cur = await store(env, "get", `auto:day:${p.key}`), list = await ones(env, p.key), wait = cur?.st === "wait" && (live(cfg, p) || cur.one) && now < cur.at + 60 * MIN;
     const plan = wait ? { t: cur.at, one: cur.one } : upcoming(p, cfg, cur, list, now, await manual(env, p.key, day));
     const fly = flying(cur, now), left = next.empty ? 0 : await stockOf(env, p), rest = resting(p.key, now);
     const few = left < STOCK ? ` ⚠️ нужно ${STOCK}` : "";
     const dark = p.guard && (await store(env, "get", holdKey(p.key)))?.st === "dark";
     if (dark) stopped.push(p);
-    lines.push(`${p.name}: ${timesOf(sched(p, cfg)).join(", ")} МСК\n` + (dark ? `⛔️ остановлен, последний ролик в тени\nв очереди: ${left}${few}` : fly ? `публикую сейчас: ${cur.title}` : next.empty ? `очередь пуста${few}` : next.stuck ? `ждёт решения: ${next.stuck[2]}`
+    lines.push(`${p.name}: ${timesOf(sched(p, cfg)).join(", ")} МСК\n` + (cfg.off?.[p.key] ? "🔴 автопубликация канала выключена\n" : "") + (dark ? `⛔️ остановлен, последний ролик в тени\nв очереди: ${left}${few}` : fly ? `публикую сейчас: ${cur.title}` : next.empty ? `очередь пуста${few}` : next.stuck ? `ждёт решения: ${next.stuck[2]}`
       : plan ? `${plan.one ? "⏱ " : ""}${word(plan.t)}: ${next.item[2]}\nв очереди: ${left}${few}` : `следующая: ${next.item[2]}\nв очереди: ${left}${few}`)
       + (rest ? `\n🛌 отлёжка до ${rest}, раньше публиковать нельзя` : "") + list.filter((t) => t !== plan?.t).map((t) => `\n⏱ разово ${word(t)}`).join(""));
   }
@@ -468,7 +472,7 @@ async function setOne(env, p, t, now) {
   await store(env, "put", `auto:one:${p.key}`, [...(await ones(env, p.key)), t].sort((a, b) => a - b));
   const slot = `auto:day:${p.key}`, cur = await store(env, "get", slot);
   if (cur?.st === "wait" && !cur.one && !cur.tries && cur.at > t) await store(env, "put", slot, freed(cur));      // разовый раньше планового: сначала он
-  return { text: `⏱ ${p.name}: поставил на ${label(t)} МСК. Выйдет следующая серия из очереди.${cfg.on ? "" : "\n\nАвтопубликация выключена, но этот таймер всё равно сработает."}`,
+  return { text: `⏱ ${p.name}: поставил на ${label(t)} МСК. Выйдет следующая серия из очереди.${live(cfg, p) ? "" : "\n\nАвтопубликация выключена, но этот таймер всё равно сработает."}`,
     reply_markup: { inline_keyboard: [[{ text: "✖️ Убрать таймер", callback_data: `au:ox:${p.key}:${t / MIN}` }], [{ text: "🤖 К меню", callback_data: "au:back" }]] } };
 }
 
@@ -549,13 +553,13 @@ export async function autoButton(cq, env, deps, now = Date.now()) {
   if (act === "set") { await toast(); return edit(settings(await conf(env), deps.acc)); }
   if (act === "back") { await toast(); return show(); }
   if (act === "ref") return toast((await show()) ? "GitHub пока молчит. Обновлю сам, как ответит." : "Обновил");
-  if (["on", "full", "warn", "lead", "times", "ban", "chk", "ai"].includes(act)) {
+  if (["on", "full", "warn", "lead", "times", "ban", "chk", "ai", "ch"].includes(act)) {
     const cfg = await conf(env), n = Number(a);
-    if (act === "ban" ? !(a in cfg.ban) : act === "ai" ? !PLAN.some((p) => p.key === a) || !["0", "1"].includes(b) : act === "lead" ? !LEAD.includes(n) : act === "times" ? !TIMES.includes(n) : !["0", "1"].includes(a)) return toast("Это старое меню, открой заново.");
-    const next = { ...cfg, ...(act === "ai" ? { ai: { ...cfg.ai, [a]: b === "1" } } : act === "ban" ? { ban: { ...cfg.ban, [a]: b === "1" } } : { [act]: act === "lead" || act === "times" ? n : a === "1" }) };
+    if (act === "ban" ? !(a in cfg.ban) : act === "ai" || act === "ch" ? !PLAN.some((p) => p.key === a) || !["0", "1"].includes(b) : act === "lead" ? !LEAD.includes(n) : act === "times" ? !TIMES.includes(n) : !["0", "1"].includes(a)) return toast("Это старое меню, открой заново.");
+    const next = { ...cfg, ...(act === "ch" ? { off: { ...cfg.off, [a]: b === "0" } } : act === "ai" ? { ai: { ...cfg.ai, [a]: b === "1" } } : act === "ban" ? { ban: { ...cfg.ban, [a]: b === "1" } } : { [act]: act === "lead" || act === "times" ? n : a === "1" }) };
     await store(env, "put", "auto:cfg", next);
-    if (act === "on" && !next.on) for (const p of PLAN) { const c = await store(env, "get", `auto:day:${p.key}`); if (c?.st === "wait" && !c.one) await store(env, "put", `auto:day:${p.key}`, freed(c)); }
-    await toast(act === "on" ? (next.on ? "Включил" : "Выключил") : "Сохранил");
+    if (act === "on" || act === "ch") for (const p of PLAN.filter((x) => !live(next, x))) { const c = await store(env, "get", `auto:day:${p.key}`); if (c?.st === "wait" && !c.one) await store(env, "put", `auto:day:${p.key}`, freed(c)); }
+    await toast(act === "on" || act === "ch" ? ((act === "on" ? next.on : b === "1") ? "Включил" : "Выключил") : "Сохранил");
     return act === "on" ? show() : edit(settings(next, deps.acc));
   }
   await store(env, "del", awaitKey(pm.chat.id));
