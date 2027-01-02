@@ -9,7 +9,8 @@
 
 import { seeChannel, forwardChat, serialButton, serialTick } from "./serial.js";
 import { ownerChat, ownerButton, OWNER_DATA, watchWins, schedule, health, gate, caller, store, freshKeyboard } from "./windrop.js";
-import { autoTick, autoChat, autoButton, autoFail, autoDone, autoHeal, menu, manualPost, notify, checksOn, shade, guarded, enqueue, resting, loadAccounts, swapping, swapDone } from "./auto.js";
+import { autoTick, autoChat, autoButton, autoFail, autoDone, autoHeal, menu, manualPost, notify, checksOn, shade, guarded, enqueue, resting, loadAccounts, swapping } from "./auto.js";
+import { swapDone } from "./swap.js";
 import { shadowChat, shadowButton, shadowLater, shadowTick } from "./shadow.js";
 import { uniqChat, uniqButton } from "./uniq.js";
 import { contestChat, contestButton, contestTick, contestRoute } from "./contest.js";
