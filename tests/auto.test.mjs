@@ -188,7 +188,7 @@ test("баннер по каналам; у Mogg City переключателя 
   const old = makeEnv(); old.STORE.m.set("auto:cfg", { on: true, banner: false }); assert.ok(rows(await set(old, "set")).some((x) => /SHM_PROJECT: ВЫКЛ/.test(x.text)));
 });
 test("лишние строки настроек прячутся, данные кнопок влезают в 64 байта", async () => {
-  const env = await on(); assert.equal(rows(await set(env, "set")).length, 20); assert.equal(rows(await set(env, "warn:0")).length, 12); assert.equal(rows(await set(env, "full:1")).length, 11);
+  const env = await on(); assert.equal(rows(await set(env, "set")).length, 25); assert.equal(rows(await set(env, "warn:0")).length, 17); assert.equal(rows(await set(env, "full:1")).length, 16);
   assert.ok(rows(await set(env, "full:0", "warn:1")).every((x) => Buffer.byteLength(x.callback_data) <= 64));
   assert.match((await set(env, "back")).tg("editMessageText")[0].text, /Автопубликация: ВКЛ/);
   assert.equal((await set(env, "lead:7")).tg("editMessageText").length, 0);
@@ -331,4 +331,22 @@ test("запас меньше шести — одно сообщение в де
   const low = async (t) => { const n = net(); await minute(env, t); return n.said().filter((x) => /Запас меньше 6/.test(x.text)); };
   assert.equal((await low("26T11:59")).length, 0); const [m] = await low("26T12:00"); assert.match(m.text, /SHM_PROJECT: 5, нужно ещё 1/); assert.ok(!/ShadowCube|Mogg City|8BitAnim/.test(m.text));
   assert.equal((await low("26T12:01")).length, 0); assert.equal((await low("27T12:00")).length, 1);
+});
+test("канал выключен отдельно: молчит только он, остальные выходят; разовый таймер на нём работает; включили — выходит снова", async () => {
+  const env = await on(); let n = net();
+  await at0("26T09:00", () => press(worker, env, "au:ch:main:0"));
+  const kb = () => n.tg("editMessageText").at(-1).reply_markup.inline_keyboard.flat().map((x) => x.text);
+  assert.ok(kb().includes("🔴 Автопубликация, SHM_PROJECT: ВЫКЛ")); assert.ok(kb().includes("🟢 Автопубликация, 8BitAnim: ВКЛ"));
+  n = net(); await run(env, "26T10:15"); assert.deepEqual(await run(env, "26T10:30"), []); assert.ok(!n.said().some((x) => /выложу в SHM_PROJECT/.test(x.text)));
+  await run(env, "26T11:15"); assert.deepEqual((await run(env, "26T11:30")).map((x) => x.mid), [167]);
+  await env.STORE.get().fetch("https://s/", { method: "POST", body: JSON.stringify({ op: "put", key: "auto:one:main", value: [at("26T14:00")] }) });
+  await run(env, "26T13:45"); assert.deepEqual((await run(env, "26T14:00")).map((x) => x.mid), [205]);
+  const cards = structuredClone(all); cards[205].posted = true; net(cards);
+  await at0("27T09:00", () => press(worker, env, "au:ch:main:1")); await run(env, "27T10:15"); assert.deepEqual((await run(env, "27T10:30")).map((x) => x.mid), [207]);
+});
+test("канал выключили после предупреждения — серия не выходит; чужой ключ канала не принимается; меню показывает, что канал выключен", async () => {
+  const env = await on(); let n = net(); await run(env, "26T10:15"); await at0("26T10:20", () => press(worker, env, "au:ch:main:0"));
+  assert.deepEqual(await run(env, "26T10:30"), []);
+  n = net(); await at0("26T10:40", () => press(worker, env, "au:ref")); assert.match(n.tg("editMessageText").at(-1).text, /SHM_PROJECT: 10:30 МСК\n🔴 автопубликация канала выключена/);
+  n = net(); await at0("26T10:41", () => press(worker, env, "au:ch:nope:0")); assert.equal(n.tg("editMessageText").length, 0);
 });
