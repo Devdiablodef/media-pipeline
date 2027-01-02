@@ -31,21 +31,27 @@ def account_key(item_id: str = "", hint: str = "") -> str:
 
 
 REST = 48 * 3600
+REST_NEW = 96 * 3600
+NEW_FROM = 1798750800  # 01.01.2027 00:00 МСК: с этого момента подключённым аккаунтам отлёжка 4 дня
 
 
 def rest_until(acc_id: str, a: dict) -> float:
-    """До какого времени (unix) аккаунту нельзя публиковать: двое суток после подключения в Zernio (обязательное правило владельца, 27.12).
+    """До какого времени (unix) аккаунту нельзя публиковать: двое суток после подключения в Zernio (обязательное правило владельца, 27.12),
+    для подключённых с 01.01.2027 — четверо суток.
     Первые 8 знаков id в Zernio — время подключения. Непонятный id — нельзя совсем. rested в config — владелец сам снял отлёжку."""
     if a.get("rested"):
         return 0
-    return int(acc_id[:8], 16) + REST if re.fullmatch(r"[0-9a-f]{24}", acc_id or "") else float("inf")
+    if not re.fullmatch(r"[0-9a-f]{24}", acc_id or ""):
+        return float("inf")
+    t = int(acc_id[:8], 16)
+    return t + (REST_NEW if t >= NEW_FROM else REST)
 
 
 def check_rest(acc_id: str, a: dict):
     t = rest_until(acc_id, a)
     if time.time() < t:
         when = "время подключения неизвестно" if t == float("inf") else "откроется " + time.strftime("%d.%m в %H:%M МСК", time.gmtime(t + 3 * 3600))
-        raise PermissionError(f"{a['name']} на отлёжке: двое суток после подключения публиковать нельзя, {when}.")
+        raise PermissionError(f"{a['name']} на отлёжке: после подключения публиковать пока нельзя, {when}.")
 
 
 def account(item_id: str = "", acc: str | None = None) -> dict:
