@@ -5,6 +5,8 @@
 // Сама публикация — та же, что по кнопке «Опубликовать» на панели (launch в worker.js), с кнопкой «Отменить».
 import { store, gate, isOwner, caller, KEY, FARM_KEYBOARD } from "./windrop.js";
 import { startJob } from "./github.js";
+import { SWAPPED } from "./swapped.js";
+import { swapButton } from "./swap.js";
 
 const MSK = 3 * 3600e3, MIN = 60e3, LATE = 180;      // LATE — на сколько минут можно опоздать, дальше ждём завтра
 const GAP = 60;                                      // минут между публикациями, на всех каналах вместе
@@ -15,14 +17,17 @@ const AGAIN = 15, TRIES = 3;                         // сбой до отпра
 // Очередь: [id серии, номер карточки в «Описании», название]. from — с какого дня (МСК); null — аккаунт ещё не подключён.
 // at — первый выход, пока в боте не выбрали другое (cfg.sch). key — как в PANEL_ACC. banner — баннер V2 по умолчанию (true/false), переключается в настройках. Нет поля — баннер на этот канал не ставим:
 // «В этом городе» сделан в стиле Roblox, его смотрят дети, рекламе кейсов там не место.
-// guard — ник: следующая серия выходит, только если прошлый ролик проверен и он не в тени (решение владельца 26.12). Остановленные серии ждут в очереди.
+// Ролик в тени останавливает любой канал, пока человек не решит сам (решение владельца 02.01.2027).
+// guard — ник: следующая серия выходит, только если прошлый ролик уже проверен (решение владельца 26.12). Остановленные серии ждут в очереди.
 // id — аккаунт в Zernio, как в config/tiktok-accounts.json: по нему виден день подключения (restUntil). rested — владелец сам снял отлёжку.
-// folder — папка канала на Диске: ролик, который туда положили, встаёт в конец очереди сам (enqueue).
+// folder — папка канала на Диске: ролик, который туда положили, встаёт в конец очереди сам (enqueue). У main — только «Свидетель» с 14-й серии (queued в scripts/gdrive_sync.py).
 // Серию, которую уже выложили руками или удалили, бот пропустит сам.
 export const PLAN = [
-  { key: "main", id: "6b24717f6b4c3442c4c836c6", name: "SHM_PROJECT", at: "10:30", from: "2026-12-26", banner: true, queue: [
+  { key: "main", id: "6b24717f6b4c3442c4c836c6", folder: "Вася/Свидетель", name: "SHM_PROJECT", at: "10:30", from: "2026-12-26", banner: true, queue: [
     ["svid_09", 205, "Свидетель 9, «Диспетчер»"], ["svid_10", 207, "Свидетель 10, «Красный зонт»"], ["svid_11", 209, "Свидетель 11, «Пять теней»"],
-    ["svid_12", 211, "Свидетель 12, «Крыша»"], ["svid_13", 213, "Свидетель 13, «Пуговица»"]] },
+    ["svid_12", 211, "Свидетель 12, «Крыша»"], ["svid_13", 213, "Свидетель 13, «Пуговица»"],
+    ["gd_h_2fe5a11c14c6", 350, "Свидетель 14, «Четыре пуговицы»"], ["gd_h_5e23e3aa8e6d", 352, "Свидетель 15, «Два зелёных глаза»"], ["gd_h_5de089bd9f69", 354, "Свидетель 16, «Чужая сумка»"],
+    ["gd_h_ea6c14b24b93", 356, "Свидетель 17, «Тридцать первое декабря»"], ["gd_h_dc7539a6534b", 358, "Свидетель 18, «Кто ходит сверху?»"], ["gd_h_e70d81412f55", 360, "Свидетель 19, «Минус первый»"]] },
   { key: "bit8", id: "6b2b0803442c6f9eb96f4718", folder: "8BitStories", name: "8BitAnim", at: "11:30", from: "2026-12-26", banner: false, queue: [
     ["bit8_px06", 167, "Как наушники глушат шум?"], ["bit8_px07", 169, "Почему Луна не падает?"], ["bit8_px08", 171, "Как микроволновка греет еду?"],
     ["bit8_px09", 173, "Почему кот падает на лапы?"], ["bit8_px10", 175, "Как экран чувствует палец?"], ["bit8_px11", 177, "Откуда берётся молния?"],
@@ -39,12 +44,29 @@ export const PLAN = [
   { key: "shad", id: "6b3085bbbd4eb78dc459ecee", folder: "Тень в кубе", name: "ShadowCube", at: "20:00", from: "2026-12-29", guard: "shdcube", queue: [] },      // серии приходят из папки; графика в стиле Roblox, поэтому без переключателя баннера, как у Mogg City
 ];
 
-// Отлёжка (обязательное правило владельца, 27.12): двое суток после подключения аккаунта в Zernio публикаций нет никакой дорогой.
+// Замена аккаунта из бота: новые id и ник лежат в хранилище (сразу) и в swapped.js (на случай, если хранилище пропадёт).
+// Читаем в начале каждого запроса: PLAN и PANEL_ACC общие на весь воркер.
+const BASE = Object.fromEntries(PLAN.map((p) => [p.key, { id: p.id, rested: p.rested, guard: p.guard }])), accBase = new WeakMap();
+export async function loadAccounts(env, acc) {
+  let saved;
+  try { saved = await store(env, "get", "auto:acc"); } catch { return; }      // хранилище не ответило: остаёмся при том, что прочитали раньше
+  const over = { ...SWAPPED, ...saved };
+  for (const p of PLAN) { const o = over[p.key], b = BASE[p.key]; Object.assign(p, b, o ? { id: o.id, rested: undefined, guard: b.guard && o.user } : {}); }
+  for (const a of acc) {
+    if (!accBase.has(a)) accBase.set(a, { user: a.user, tag: a.tag });
+    const o = over[a.key]; Object.assign(a, accBase.get(a), o ? { user: o.user, tag: "#" + o.tag } : {});
+  }
+}
+
+// Отлёжка (обязательное правило владельца, 27.12): двое суток, а для подключённых с 01.01.2027 четверо, после подключения аккаунта в Zernio публикаций нет никакой дорогой.
 // Первые 8 знаков id в Zernio — время подключения. Аккаунта нет в PLAN или id непонятный — закрыт. Та же проверка перед самой отправкой: rest_until в scripts/tt_accounts.py.
-const REST = 48 * 3600e3;
+const REST = 48 * 3600e3, REST_NEW = 96 * 3600e3, NEW_FROM = 1798750800e3;      // как в scripts/tt_accounts.py
 export function restUntil(key) {
   const p = PLAN.find((x) => x.key === key);
-  return p?.rested ? 0 : /^[0-9a-f]{24}$/.test(p?.id || "") ? parseInt(p.id.slice(0, 8), 16) * 1000 + REST : Infinity;
+  if (p?.rested) return 0;
+  if (!/^[0-9a-f]{24}$/.test(p?.id || "")) return Infinity;
+  const t = parseInt(p.id.slice(0, 8), 16) * 1000;
+  return t + (t >= NEW_FROM ? REST_NEW : REST);
 }
 // «29.12 в 06:27» или "", если аккаунт уже можно публиковать
 export function resting(key, now = Date.now()) {
@@ -55,13 +77,19 @@ export function resting(key, now = Date.now()) {
 const STOCK = 6, LOW_AT = "12:00";
 const addKey = (key) => `auto:add:${key}`;
 // Каналы с полной очередью: то, что записано в PLAN, и то, что пришло из папок на Диске
-const channelsNow = (env) => Promise.all(PLAN.map(async (p) => ({ ...p, queue: [...p.queue, ...(p.folder ? (await store(env, "get", addKey(p.key))) || [] : [])] })));
+// Серию из PLAN заменили на Диске: берём новую карточку, место прежнее
+const channelsNow = (env) => Promise.all(PLAN.map(async (p) => {
+  const add = (p.folder && (await store(env, "get", addKey(p.key)))) || [];
+  return { ...p, queue: [...p.queue.map((q) => add.find((x) => x[0] === q[0]) || q), ...add.filter((x) => !p.queue.some((q) => q[0] === x[0]))] };
+}));
+const serial = (x) => Number(/серия (\d+)/i.exec(x[2])?.[1] || 0);
 // Новый ролик из папки канала (scripts/gdrive_sync.py → /gate, act: queue). Тот же файл заменили на Диске — меняем карточку, место в очереди прежнее.
 export async function enqueue(env, key, id, mid, title) {
   const p = PLAN.find((x) => x.key === key && x.folder);
   if (!p || !/^[\w-]{3,40}$/.test(id || "") || !Number.isInteger(mid) || mid <= 0) return false;
   const list = (await store(env, "get", addKey(key))) || [], item = [id, mid, String(title || id).slice(0, 80)], i = list.findIndex((x) => x[0] === id);
   if (i >= 0) list[i] = item; else list.push(item);
+  if (key === "main") list.sort((a, b) => serial(a) - serial(b));          // «Свидетель» идёт по номерам, в каком бы порядке файлы ни пришли
   await store(env, "put", addKey(key), list);
   return true;
 }
@@ -111,13 +139,13 @@ function fit(key, s, cfg, dir = 1) {
   }
   return null;
 }
-const ones = async (env, key) => (await store(env, "get", `auto:one:${key}`)) || [];      // разовые таймеры, мс
+export const ones = async (env, key) => (await store(env, "get", `auto:one:${key}`)) || [];      // разовые таймеры, мс
 const manual = async (env, key, day) => { const m = await store(env, "get", `auto:man:${key}`); return m?.d === day ? (m.c ?? 1) - (m.used || 0) : 0; };
 // Последний занятый плановый выход: дальше берём только те, что позже
 const lastOf = (cur, day) => cur?.last ?? (cur?.at && cur.d === day ? cur.at : 0);
-const freed = (cur) => ({ d: cur.d, st: "free", last: cur.prev ?? 0 });     // выход не состоялся и снова свободен
+export const freed = (cur) => ({ d: cur.d, st: "free", last: cur.prev ?? 0 });     // выход не состоялся и снова свободен
 // Запуск ещё не ответил, вышел ли ролик: следующий выход канала подождёт
-const flying = (cur, now) => cur?.st === "gone" && cur.ack && !cur.done && !cur.seen && now < (cur.went || cur.at) + (HUNG + 10) * MIN;
+export const flying = (cur, now) => cur?.st === "gone" && cur.ack && !cur.done && !cur.seen && now < (cur.went || cur.at) + (HUNG + 10) * MIN;
 // Ближайший выход канала: { t, one } или null. skip — сколько сегодняшних выходов уже заменили ручные публикации
 function upcoming(p, cfg, cur, list, now, skip = 0) {
   const s = sched(p, cfg), day = dayOf(now), out = list.map((t) => ({ t, one: true }));
@@ -133,21 +161,29 @@ function upcoming(p, cfg, cur, list, now, skip = 0) {
 const pubs = async (env) => (await store(env, "get", "auto:pub")) || {};      // канал → когда последний раз публиковали
 const mark = async (env, key, at) => store(env, "put", "auto:pub", { ...(await pubs(env)), [key]: at });
 // ---------- остановка канала из-за тени ----------
-// auto:hold:<канал> = { st: check — ролик вышел, ответа о тени ещё нет | dark — он в тени, канал стоит; since — когда вышел; asked, told — для какого выхода уже переспросили и предупредили }
-const holdKey = (key) => `auto:hold:${key}`;
+// auto:hold:<канал> = { st: check — ролик вышел, ответа о тени ещё нет | dark — он в тени, канал стоит | swap — аккаунт меняют; since — когда вышел; asked, told — для какого выхода уже переспросили и предупредили }
+// auto:ok:<канал> = { at } — человек велел выкладывать дальше: про ролики, вышедшие раньше, больше не останавливаем
+export const holdKey = (key) => `auto:hold:${key}`, okKey = (key) => `auto:ok:${key}`;
 export const guarded = (key) => Boolean(PLAN.find((p) => p.key === key)?.guard);
+export const swapping = async (env, key) => (await store(env, "get", holdKey(key)).catch(() => null))?.st === "swap";
 const tell = (env, text, reply_markup) => Promise.all(notify(env).map((chat_id) => caller(env)("sendMessage", { chat_id, text, ...(reply_markup ? { reply_markup } : {}) })));
 const goOn = (p) => ({ inline_keyboard: [[{ text: `▶️ Продолжить ${p.name}`, callback_data: `au:go:${p.key}` }]] });
-// Ответ проверки (scripts/tt_shadow.py → /gate, act: shade). at — когда вышел проверенный ролик, секунды: про старые ролики не слушаем
+const decide = (p) => ({ inline_keyboard: [...goOn(p).inline_keyboard, [{ text: "🔴 Выключить канал", callback_data: `au:hoff:${p.key}` }], [{ text: "🔁 Заменить аккаунт", callback_data: `au:rp1:${p.key}` }]] });
+// Ответ проверки (scripts/tt_shadow.py → /gate, act: shade). at — когда вышел проверенный ролик, секунды: про старые ролики не слушаем.
+// Останавливаем и без записи hold: 30.12 при переезде бота хранилище обнулилось, ответы «тень» пропали, и 02.01 Mogg City опять вышел.
 export async function shade(env, key, dark, at) {
-  const p = PLAN.find((x) => x.key === key && x.guard), h = p && (await store(env, "get", holdKey(key)));
-  if (!h || !(at * 1000 >= h.since - 15 * MIN)) return;
+  const p = PLAN.find((x) => x.key === key), t = at * 1000, h = p && (await store(env, "get", holdKey(key)));
+  if (!p || h?.st === "swap" || (h && !(t >= h.since - 15 * MIN))) return;
   if (!dark) {
-    await store(env, "del", holdKey(key));
-    if (h.st === "dark") await tell(env, `▶️ ${p.name}: тень ушла, выкладываю дальше по расписанию.`);
-  } else if (h.st !== "dark") {
-    await store(env, "put", holdKey(key), { ...h, st: "dark" });
-    await tell(env, `⛔️ ${p.name}: новый ролик в тени, канал остановил. Остальные серии остались в очереди, никуда их не отдаю. Когда решишь пробовать снова, нажми «Продолжить».`, goOn(p));
+    if (h?.st === "check") await store(env, "del", holdKey(key));
+    if (h?.st === "dark" && !h.clear) {
+      await store(env, "put", holdKey(key), { ...h, clear: 1 });
+      await tell(env, `💚 ${p.name}: тени на последнем ролике больше нет. Канал пока стоит, решай сам, выкладывать ли дальше.`, decide(p));
+    }
+  } else if (h?.st !== "dark") {
+    if (!h && !(t > ((await store(env, "get", okKey(key)))?.at || 0))) return;
+    await store(env, "put", holdKey(key), { ...(h || { since: t }), st: "dark" });
+    await tell(env, `⛔️ ${p.name}: последний ролик в тени, публикации в этот канал остановил. Серии остались в очереди. Сам не продолжу, решай, что делать.`, decide(p));
   }
 }
 // Перед выходом ответа о тени всё ещё нет: переспрашиваем, через полчаса говорим
@@ -230,13 +266,13 @@ export async function autoTick(now, env, deps) {
       { inline_keyboard: [[{ text: "✖️ Не публиковать", callback_data: `au:no:${p.key}:${sid}` }]] });
     if (cur?.st === "gone" && cur.d === day) { await hung(env, p, cur, now, cfg, tg); if (flying(await store(env, "get", slot), now) || (await store(env, "get", slot))?.st === "wait") continue; }
     if (cur?.st === "ask" && cur.d === day) continue;
-    const hold = p.guard ? await store(env, "get", holdKey(p.key)) : null;
+    const hold = await store(env, "get", holdKey(p.key));
     if (hold && cur?.st === "wait") {                                       // выход освобождаем, разовый таймер возвращаем в список
       if (cur.one) await store(env, "put", `auto:one:${p.key}`, [...list, cur.at].sort((a, b) => a - b));
       await store(env, "put", slot, freed(cur));
       continue;
     }
-    if (hold?.st === "dark") continue;
+    if (hold && hold.st !== "check") continue;
     if (cur?.st === "wait" && (live(cfg, p) || cur.one)) {
       if (now < cur.at) {
         const k = warns(cfg) ? dueWarns(cfg, cur.at, now) : 0;
@@ -335,7 +371,9 @@ async function hung(env, p, cur, now, cfg, tg) {
 }
 // Ролик вышел: запоминаем сами, чтобы завтра не переспрашивать, если отметка в черновиках не сохранилась
 export async function autoDone(env, ack, acc, now = Date.now()) {
-  if (guarded(acc)) await store(env, "put", holdKey(acc), { st: "check", since: now });
+  const h = await store(env, "get", holdKey(acc));
+  if (h?.st === "dark") await store(env, "put", holdKey(acc), { st: "dark", since: now });      // выложили руками в остановленный канал: стоит дальше, пока человек не нажмёт «Продолжить»
+  else if (guarded(acc) && h?.st !== "swap") await store(env, "put", holdKey(acc), { st: "check", since: now });
   if (PLAN.some((p) => p.key === acc)) await mark(env, acc, now);          // час до следующего канала считаем от настоящего выхода
   for (const p of PLAN) {
     const cur = await store(env, "get", `auto:day:${p.key}`);
@@ -398,9 +436,9 @@ export async function menu(env, deps, now = Date.now()) {
     const plan = wait ? { t: cur.at, one: cur.one } : upcoming(p, cfg, cur, list, now, await manual(env, p.key, day));
     const fly = flying(cur, now), left = next.empty ? 0 : await stockOf(env, p), rest = resting(p.key, now);
     const few = left < STOCK ? ` ⚠️ нужно ${STOCK}` : "";
-    const dark = p.guard && (await store(env, "get", holdKey(p.key)))?.st === "dark";
+    const st = (await store(env, "get", holdKey(p.key)))?.st, dark = st === "dark";
     if (dark) stopped.push(p);
-    lines.push(`${p.name}: ${timesOf(sched(p, cfg)).join(", ")} МСК\n` + (cfg.off?.[p.key] ? "🔴 автопубликация канала выключена\n" : "") + (dark ? `⛔️ остановлен, последний ролик в тени\nв очереди: ${left}${few}` : fly ? `публикую сейчас: ${cur.title}` : next.empty ? `очередь пуста${few}` : next.stuck ? `ждёт решения: ${next.stuck[2]}`
+    lines.push(`${p.name}: ${timesOf(sched(p, cfg)).join(", ")} МСК\n` + (cfg.off?.[p.key] ? "🔴 автопубликация канала выключена\n" : "") + (st === "swap" ? `🔁 старый аккаунт отключаю, жду новый\nв очереди: ${left}${few}` : dark ? `⛔️ остановлен, последний ролик в тени\nв очереди: ${left}${few}` : fly ? `публикую сейчас: ${cur.title}` : next.empty ? `очередь пуста${few}` : next.stuck ? `ждёт решения: ${next.stuck[2]}`
       : plan ? `${plan.one ? "⏱ " : ""}${word(plan.t)}: ${next.item[2]}\nв очереди: ${left}${few}` : `следующая: ${next.item[2]}\nв очереди: ${left}${few}`)
       + (rest ? `\n🛌 отлёжка до ${rest}, раньше публиковать нельзя` : "") + list.filter((t) => t !== plan?.t).map((t) => `\n⏱ разово ${word(t)}`).join(""));
   }
@@ -412,13 +450,14 @@ export async function menu(env, deps, now = Date.now()) {
       [{ text: cfg.on ? "🔴 Выключить" : "🟢 Включить", callback_data: `au:on:${cfg.on ? 0 : 1}` }],
       ...stopped.flatMap((p) => goOn(p).inline_keyboard),
       [{ text: "🗓 Расписание", callback_data: "au:sc" }, { text: "⏱ Разовый выход", callback_data: "au:one" }],
+      [{ text: "🔁 Заменить аккаунт", callback_data: "au:rp" }],
       [{ text: "⚙️ Настройки", callback_data: "au:set" }, { text: "🔄 Обновить", callback_data: "au:ref" }],
     ] },
   };
 }
 // ---------- экраны расписания ----------
 const channels = (act) => PLAN.map((p) => [{ text: p.name, callback_data: `au:${act}:${p.key}` }]);
-const BACK = [{ text: "‹ Назад", callback_data: "au:back" }];
+export const BACK = [{ text: "‹ Назад", callback_data: "au:back" }];
 const schedMenu = (cfg) => ({
   text: `🗓 Расписание, МСК\n\n${PLAN.map((p) => `${p.name}: ${timesOf(sched(p, cfg)).join(", ")}`).join("\n")}\n\nВыбери канал. Если время окажется ближе часа к другому каналу, сдвину его сам.`,
   reply_markup: { inline_keyboard: [...channels("sch"), BACK] },
@@ -458,6 +497,7 @@ function when(text, now) {
 }
 // Поставить разовый таймер. Возвращает сообщение для чата
 async function setOne(env, p, t, now) {
+  if (await swapping(env, p.key)) return { text: `🔁 ${p.name}: сначала подключи новый аккаунт.`, reply_markup: { inline_keyboard: [BACK] } };
   if ((await store(env, "get", holdKey(p.key)))?.st === "dark") return { text: `⛔️ ${p.name} остановлен: последний ролик в тени. Сначала нажми «Продолжить».`, reply_markup: goOn(p) };
   const cfg = await conf(env), label = (x) => `${dayOf(x).split("-").reverse().slice(0, 2).join(".")} в ${clock(x)}`;
   if (t < now + 2 * MIN || t > now + 30 * 86400e3) return { text: "Это время уже прошло или дальше 30 дней. Напиши другое." };
@@ -565,10 +605,20 @@ export async function autoButton(cq, env, deps, now = Date.now()) {
   await store(env, "del", awaitKey(pm.chat.id));
   if (act === "sc") { await toast(); return edit(schedMenu(await conf(env))); }
   if (act === "one") { await toast(); return edit({ text: "⏱ Разовый выход\n\nСледующая серия из очереди выйдет в то время, которое назовёшь. На расписание это не влияет.\n\nВыбери канал.", reply_markup: { inline_keyboard: [...channels("o1"), BACK] } }); }
+  if (act === "rp") { await toast(); return edit({ text: "🔁 Заменить аккаунт\n\nСтарый аккаунт удалю из Zernio, новый встанет на его место с той же очередью и расписанием. Сначала покажу, что будет, и спрошу.\n\nВыбери канал.", reply_markup: { inline_keyboard: [...PLAN.map((p) => [{ text: `${p.name}: @${deps.acc.find((x) => x.key === p.key)?.user}`, callback_data: `au:rp1:${p.key}` }]), BACK] } }); }
   const p = PLAN.find((x) => x.key === a);
   if (!p) return toast();
+  if (/^rp[1-4]$/.test(act)) return swapButton(env, deps, p, act, b, now, { toast, edit, pm });
+  if (act === "hoff") {
+    const cfg = await conf(env);
+    await store(env, "put", "auto:cfg", { ...cfg, off: { ...cfg.off, [a]: true } });
+    await toast("Выключил");
+    return edit({ text: `🔴 ${p.name}: автопубликация выключена. Включить обратно можно в настройках автопубликации.`, reply_markup: { inline_keyboard: [[{ text: "🤖 К меню", callback_data: "au:back" }]] } });
+  }
   if (act === "go") {
+    if (await swapping(env, a)) return toast("Сначала подключи новый аккаунт.", true);
     await store(env, "del", holdKey(a));
+    await store(env, "put", okKey(a), { at: now });
     await toast("Продолжаю");
     return show();
   }
@@ -613,7 +663,7 @@ export async function autoButton(cq, env, deps, now = Date.now()) {
     await toast("Отменил");
     return edit({ text: `✖️ ${p.name}: «${cur.title}» в этот раз не выйдет. Предложу её в следующий выход.` });
   }
-  const item = p.queue.find((q) => q[0] === b);
+  const item = (await channelsNow(env)).find((x) => x.key === a).queue.find((q) => q[0] === b);
   if (!item || !["re", "sk"].includes(act)) return toast();
   if ((await store(env, "get", `auto:day:${a}`))?.st !== "ask") return toast("По этой серии уже решили.");
   if (act === "re") await store(env, "del", `auto:fired:${b}`);
