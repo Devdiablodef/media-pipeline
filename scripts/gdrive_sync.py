@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 
 import requests
 
@@ -46,6 +47,18 @@ def named(fname: str) -> dict | None:
     n, w = int(m[2]), m[3].split()
     k = min(range(1, len(w)), key=lambda i: abs(len(" ".join(w[:i])) - len(" ".join(w[i:]))), default=0) if len(m[3]) > 14 else 0      # длинное название — две строки
     return {"cover": "|".join(x for x in (f"Серия {n}", " ".join(w[:k]), " ".join(w[k:])) if x), "title": f"{m[1]} — серия {n}, «{m[3]}»", "series": f"{m[1]} · Серия {n}"}
+
+
+# «2027-01-02 svid_14 Свидетель — серия 14, «Четыре пуговицы».mp4»: новая серия, хотя имя похоже на наш готовый файл.
+# Серии 1–13 уже вышли. Копии «с баннером», «(озвучено)» и т.п. сюда не подходят — это готовое.
+EPISODE_RE = re.compile(r"^\d{4}-\d{2}-\d{2} svid_(\d+) (Свидетель) — серия (\d+), «([^»]+)»\.\w+$")
+EPISODE_FROM = 14
+
+
+def episode(fname: str) -> str:
+    """Имя новой серии «Свидетеля» в виде «Свидетель — 14 — Четыре пуговицы.mp4» (его понимает named) или пустая строка."""
+    m = EPISODE_RE.match(unicodedata.normalize("NFC", (fname or "").strip()))
+    return f"{m[2]} — {int(m[3])} — {m[4]}.mp4" if m and int(m[1]) == int(m[3]) >= EPISODE_FROM else ""
 
 
 def log(*a):
@@ -261,7 +274,10 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
 
     seen = load_seen()
     # Наши готовые файлы («ГГГГ-ММ-ДД …», их кладут ферма и озвучка) не разбираем повторно — иначе петля.
-    ours = [v for v in videos if gdrive.is_output(v["name"]) or gdrive.is_output_folder(v.get("folder"))]
+    # Новая серия «Свидетеля» — исключение; но если такая серия уже разобрана (файл лежит второй раз с другой датой), не берём.
+    known = {episode(e.get("name")): k for k, e in seen.items() if episode(e.get("name"))}
+    fresh = lambda v: bool(episode(v["name"])) and known.get(episode(v["name"]), seen_key(v["id"])) == seen_key(v["id"])  # noqa: E731
+    ours = [v for v in videos if gdrive.is_output_folder(v.get("folder")) or (gdrive.is_output(v["name"]) and not fresh(v))]
     videos = [v for v in videos if v not in ours]
     query = str(p.get("recheck") or "").strip().casefold()
     pending, changed_meta = [], False
@@ -320,7 +336,7 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
             # Папка 8BitStories (или «8 бит» в имени) — аккаунт 8BitAnim, «Дожить до утра» — аккаунт про выживание, остальное — основной
             acc = describe.account_key("", f"{ffolder} {fname}")
             data, frame = describe.analyze(local_video, describe.HINTS.get(acc, "") + hint, acc)
-            own = named(fname) if describe.accounts()[acc].get("folder") else None
+            own = named(episode(fname) or fname) if episode(fname) or describe.accounts()[acc].get("folder") else None
             if own:                                              # в папке канала имя файла точнее, чем догадка нейронки
                 data["series"] = own["series"]
             cover = describe.make_cover(frame, own["cover"] if own else str(data.get("title") or ""), os.path.join(work, "cover.jpg"))
