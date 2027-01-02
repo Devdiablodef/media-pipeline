@@ -69,8 +69,9 @@ def retag(text: str, item_id: str = "", acc: str | None = None) -> str:
     all_, key = accounts(), acc or account_key(item_id)
     me = all_[key]
     for k, a in all_.items():
-        if k != key:
-            for w in {a["username"], tag_of(a)}:
+        # old — прежние ники канала (аккаунт заменили из бота): в подписи их быть не должно и на своём канале
+        for w in ({a["username"], tag_of(a)} if k != key else set()) | {x for x in a.get("old") or [] if x.lower() != me["username"].lower()}:
+            if w:
                 text = re.sub(rf"(?<![\w])([#@]?){re.escape(w)}(?!\w)", lambda m: "#" + tag_of(me) if m[1] == "#" else m[1] + me["username"], text or "", flags=re.I)
     seen = []
 
@@ -109,7 +110,7 @@ def zernio_target(item_id: str = "", acc: str | None = None) -> tuple[str, str]:
     if not have:
         raise RuntimeError("секрет ZERNIO_API_KEY ещё не добавлен в GitHub")
     var = {"main": "ZERNIO_ACCOUNT_ID", "town": "ZERNIO_ACCOUNT_ID_TOWN"}.get(key)
-    env = (os.environ.get(var) or "").strip() if var else ""
+    env = (os.environ.get(var) or "").strip() if var and not a.get("old") else ""      # аккаунт заменили: в переменной остался прежний
     if env or a.get("id"):
         name = a.get("key") or "ZERNIO_API_KEY"
         if name not in dict(have):
