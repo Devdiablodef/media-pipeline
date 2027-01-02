@@ -61,6 +61,17 @@ def episode(fname: str) -> str:
     return f"{m[2]} — {int(m[3])} — {m[4]}.mp4" if m and int(m[1]) == int(m[3]) >= EPISODE_FROM else ""
 
 
+def queued(acc: str, folder: str, fname: str) -> dict | None:
+    """Серия из папки канала: название берём из имени файла и ставим в очередь автопубликации. None — обычный ролик.
+    В основной аккаунт идёт всё подряд («Что если», «Туман»…), поэтому сам в очередь встаёт только «Свидетель» с 14-й серии."""
+    if acc != "main":
+        return {"named": named(fname)} if describe.accounts()[acc].get("folder") else None
+    ep = episode(fname)
+    own = named(ep or fname) if ep or os.path.basename((folder or "").rstrip("/")) == "Свидетель" else None
+    n = re.search(r"^Свидетель — серия (\d+)", own["title"]) if own else None
+    return {"named": own} if n and int(n[1]) >= EPISODE_FROM else None
+
+
 def log(*a):
     print(*a, flush=True)
 
@@ -336,7 +347,8 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
             # Папка 8BitStories (или «8 бит» в имени) — аккаунт 8BitAnim, «Дожить до утра» — аккаунт про выживание, остальное — основной
             acc = describe.account_key("", f"{ffolder} {fname}")
             data, frame = describe.analyze(local_video, describe.HINTS.get(acc, "") + hint, acc)
-            own = named(episode(fname) or fname) if episode(fname) or describe.accounts()[acc].get("folder") else None
+            line = queued(acc, ffolder, fname)
+            own = (line or {}).get("named")
             if own:                                              # в папке канала имя файла точнее, чем догадка нейронки
                 data["series"] = own["series"]
             cover = describe.make_cover(frame, own["cover"] if own else str(data.get("title") or ""), os.path.join(work, "cover.jpg"))
@@ -373,8 +385,8 @@ def sync_folder(folder_ref: str, max_items: int = 3, payload_json: str = ""):
                     sent_caption=sent.get("_sent_caption") or "",
                     account=acc,
                 )
-                if describe.accounts()[acc].get("folder"):      # папка канала — его запас: ролик встаёт в очередь автопубликации
-                    log("очередь автопубликации:", botline.send("queue", acc=acc, id=f"gd_{seen_key(fid)[:14]}", mid=sent["message_id"], title=re.sub(VIDEO_EXT_RE, "", fname)))
+                if line:                                         # папка канала — его запас: ролик встаёт в очередь автопубликации
+                    log("очередь автопубликации:", botline.send("queue", acc=acc, id=f"gd_{seen_key(fid)[:14]}", mid=sent["message_id"], title=own["title"] if acc == "main" else re.sub(VIDEO_EXT_RE, "", fname)))
             except Exception as se:  # noqa: BLE001
                 log(f"voice_stage warning: {se}")
 
