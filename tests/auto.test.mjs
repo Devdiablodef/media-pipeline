@@ -149,7 +149,7 @@ test("настоящий запуск из worker: сообщение с «От�
 });
 test("аккаунты и номера карточек в очереди без повторов", () => {
   const cfg = JSON.parse(readFileSync(new URL("../config/tiktok-accounts.json", import.meta.url), "utf8")), ids = PLAN.flatMap((p) => p.queue.map((q) => q[0]));
-  assert.equal(new Set(ids).size, ids.length); for (const p of PLAN) assert.deepEqual([cfg[p.key].name, cfg[p.key].id, cfg[p.key].folder, cfg[p.key].rested], [p.name, p.id, p.folder, p.rested]);
+  assert.equal(new Set(ids).size, ids.length); for (const p of PLAN) assert.deepEqual([cfg[p.key].name, cfg[p.key].id, p.key === "main" ? "Вася/Свидетель" : cfg[p.key].folder, cfg[p.key].rested], [p.name, p.id, p.folder, p.rested]);
   assert.deepEqual(Object.keys(cfg).filter((k) => cfg[k].username).sort(), PLAN.map((p) => p.key).sort());      // без строки в PLAN аккаунт закрыт
 });
 test("рабочий аккаунт из AUTO_IDS: инструменты фермы без меню канала, предупреждения только ему, решение одно на двоих", async () => {
@@ -283,7 +283,7 @@ test("Mogg City: ролик без тени — завтра следующая;
   assert.deepEqual(mogg(await live(env, "30T09:00", "30T13:00", cards)), [[119, "30T12:36"]]);
   await shadeAt(env, "30T13:32", false, "30T12:31"); assert.deepEqual(mogg(await live(env, "31T09:00", "31T13:00", cards)), [[123, "31T12:36"]]);
   assert.equal((await shadeAt(env, "31T13:32", true, "31T12:31", "town", "x"))[1], 403);
-  let [n] = await shadeAt(env, "31T13:32", true, "31T12:31"); assert.match(n.said()[0].text, /Mogg City: новый ролик в тени, канал остановил[\s\S]*остались в очереди/);
+  let [n] = await shadeAt(env, "31T13:32", true, "31T12:31"); assert.match(n.said()[0].text, /Mogg City: последний ролик в тени, публикации в этот канал остановил[\s\S]*остались в очереди/);
   [n] = await shadeAt(env, "31T16:32", true, "31T12:31"); assert.equal(n.said().length, 0);
   const next = async (f) => { const b = at("31T09:00") + 24 * 3600e3, jobs = []; for (let t = b; t <= b + 4 * 3600e3; t += 60e3) await autoTick(t, env, { acc: [{ key: "main" }, { key: "town" }, { key: "bit8" }, { key: "surv" }], words: (s) => s, cards: cardReader, launch: async (e, j) => { if (j.st[2] === "1") jobs.push(j.mid); return { ok: true, ack: 5 }; } }); return jobs; };
   net(cards); assert.deepEqual(await next(), []);
@@ -297,10 +297,57 @@ test("Mogg City: про тень ничего не известно — не в�
   assert.equal(n.jobs().filter((j) => j.event_type === "tg_shadow").length, 1); assert.equal(n.said().filter((x) => /не могу проверить/.test(x.text)).length, 1);
   await shadeAt(env, "31T13:11", false, "30T12:31"); assert.equal(mogg(await live(env, "31T13:12", "31T14:00", cards)).length, 1);
 });
-test("ответ про старый ролик и про канал без защиты ничего не останавливает", async () => {
-  const env = await on(); await shadeAt(env, "29T00:01", true, "24T20:36"); assert.equal(env.STORE.m.get("auto:hold:town"), undefined);
-  await live(env, "30T09:00", "30T12:40"); await shadeAt(env, "30T12:41", true, "24T20:36"); assert.equal(env.STORE.m.get("auto:hold:town").st, "check");
-  await shadeAt(env, "30T12:41", true, "30T12:31", "main"); assert.equal(env.STORE.m.get("auto:hold:main"), undefined);
+test("тень останавливает любой канал, даже если бот ничего о ролике не помнит; ответ про ролик старше прошлого не слушаем", async () => {
+  const env = await on(); let [n] = await shadeAt(env, "29T00:01", true, "24T20:36"); assert.equal(env.STORE.m.get("auto:hold:town").st, "dark");      // так 02.01 вышел Mogg City: записи не было, и ответ пропал
+  const kb = n.said()[0].reply_markup.inline_keyboard.flat().map((x) => x.callback_data); assert.deepEqual(kb, ["au:go:town", "au:hoff:town", "au:rp1:town"]);
+  assert.deepEqual(mogg(await live(env, "30T09:00", "30T12:40")), []);
+  await at0("30T12:41", () => press(worker, env, "au:go:town")); [n] = await shadeAt(env, "30T12:42", true, "24T20:36"); assert.equal(n.said().length, 0); assert.equal(env.STORE.m.get("auto:hold:town"), undefined);      // решил выкладывать: про тот же ролик больше не останавливаем
+  assert.equal(mogg(await live(env, "30T12:43", "30T13:40")).length, 1); await shadeAt(env, "30T13:41", true, "24T20:36"); assert.equal(env.STORE.m.get("auto:hold:town").st, "check");
+  [n] = await shadeAt(env, "30T13:41", true, "30T12:31", "main"); assert.equal(env.STORE.m.get("auto:hold:main").st, "dark");
+  [n] = await shadeAt(env, "30T14:41", false, "30T12:31", "main"); assert.match(n.said()[0].text, /больше нет[\s\S]*решай сам/); assert.equal(env.STORE.m.get("auto:hold:main").st, "dark");      // сам не продолжает
+  [n] = await shadeAt(env, "30T15:41", false, "30T12:31", "main"); assert.equal(n.said().length, 0);
+  await at0("30T16:00", () => press(worker, env, "au:hoff:main")); assert.equal(env.STORE.m.get("auto:cfg").off.main, true);
+});
+// ---------- замена аккаунта ----------
+test("замена аккаунта: спрашивает, останавливает канал, новый встаёт на место с той же очередью и отлёжкой 4 дня", async () => {
+  const { restUntil } = await import("../bot/auto.js"), env = await on(), jobs = (n) => n.jobs().filter((j) => j.event_type === "tg_voice_post").map((j) => j.client_payload);
+  const go = async (data, t = "30T10:00") => { const n = net(); await at0(t, () => press(worker, env, data)); return n; };
+  let n = await go("au:rp"); assert.ok(n.tg("editMessageText")[0].reply_markup.inline_keyboard.flat().some((x) => x.text === "Mogg City: @mogglox"));
+  n = await go("au:rp1:town"); assert.match(n.tg("editMessageText")[0].text, /Удалить @mogglox из Zernio\?$/); assert.equal(jobs(n).length, 0);
+  const yes = n.tg("editMessageText")[0].reply_markup.inline_keyboard[0][0].callback_data; assert.equal(yes, "au:rp2:town:6b281db5");
+  n = await go("au:rp2:town:ffffffff"); assert.equal(jobs(n).length, 0);
+  n = net(); await at0("30T10:00", () => press(worker, env, yes, { id: 7 })); assert.equal(jobs(n).length, 0);
+  n = await go(yes); assert.deepEqual([jobs(n)[0].zernio, jobs(n)[0].account, jobs(n)[0].old], ["swap", "town", "6b281db513d4a69a9d26d46c"]); assert.ok(Object.keys(jobs(n)[0]).length <= 10);
+  n = await go(yes); assert.equal(jobs(n).length, 0);                       // второй раз не удаляет
+  assert.deepEqual(mogg(await live(env, "30T12:00", "30T13:30")), []);
+  await shadeAt(env, "30T13:31", true, "30T13:00"); assert.equal(env.STORE.m.get("auto:hold:town").st, "swap");
+  n = await go("au:go:town"); assert.equal(env.STORE.m.get("auto:hold:town").st, "swap");
+  n = await go("au:rp3:town"); assert.equal(jobs(n)[0].zernio, "find");
+  const id = (Date.parse("2027-01-02T15:00:00Z") / 1000).toString(16) + "13d4a69a9d26d46c";
+  assert.equal((await gateAt(env, "30T14:00", { act: "swap", acc: "town", id, user: "newnick", tag: "newnick" }, "x")).status, 403);
+  assert.equal((await (await gateAt(env, "30T14:00", { act: "swap", acc: "town", id: "zz", user: "newnick", tag: "newnick" })).json()).v, "no");
+  assert.equal((await (await gateAt(env, "30T14:00", { act: "swap", acc: "town", id, user: "newnick", tag: "newnick" })).json()).v, "ok");
+  n = await go("au:rp"); assert.ok(n.tg("editMessageText")[0].reply_markup.inline_keyboard.flat().some((x) => x.text === "Mogg City: @newnick"));
+  const p = PLAN.find((x) => x.key === "town"); assert.deepEqual([p.id, p.guard, p.queue.length], [id, "newnick", 17]); assert.equal(restUntil("town"), Date.parse("2027-01-06T15:00:00Z")); assert.equal(env.STORE.m.get("auto:hold:town"), undefined);
+  await press(worker, makeEnv(), "au:ref"); assert.equal(p.id, "6b281db513d4a69a9d26d46c");      // другой бот, другое хранилище: чужая замена не протекает
+});
+test("замена не удалась до удаления или вернули прежний аккаунт: канал как был, остановка из-за тени остаётся", async () => {
+  const env = await on(); await shadeAt(env, "30T09:00", true, "30T08:00"); net();
+  for (const end of [{ act: "swapfail", acc: "town" }, { act: "swap", acc: "town", id: "6b281db513d4a69a9d26d46c", user: "mogglox", tag: "mogglox" }]) {
+    await at0("30T10:00", () => press(worker, env, "au:rp2:town:6b281db5")); assert.equal(env.STORE.m.get("auto:hold:town").st, "swap");
+    await gateAt(env, "30T10:05", end); assert.equal(env.STORE.m.get("auto:hold:town").st, "dark"); assert.equal(env.STORE.m.get("auto:acc"), undefined);
+  }
+});
+test("«Свидетель»: новые серии встают в очередь по номерам; серию из плана заменили на Диске — место прежнее", async () => {
+  const env = await on(); await set(env, "full:1"); for (const q of PLAN[0].queue.slice(0, 5)) env.STORE.m.set(`auto:skip:${q[0]}`, { at: 1 });
+  await add(env, "gd_h_21", 521, "Свидетель — серия 21, «Б»", "main"); await add(env, "gd_h_20", 520, "Свидетель — серия 20, «А»", "main"); await add(env, "gd_h_2fe5a11c14c6", 514, "Свидетель — серия 14, «Четыре пуговицы»", "main");
+  const cards = structuredClone(all); delete cards[350]; for (const k of [514, 520, 521]) cards[k] = { id: "x", title: "т", has_banner: false };
+  const got = []; for (const d of [1, 2, 3, 4, 5, 6, 7, 8]) { net(cards); const t = Date.parse("2027-02-01T10:15:00+03:00") + d * 86400e3; for (const k of [0, 15]) await autoTick(t + k * 60e3, env, { acc: [{ key: "main", ai: "1" }, ...["town", "bit8", "surv", "shad"].map((key) => ({ key }))], words: (x) => x, cards: cardReader, launch: async (e, j) => { if (j.st[2] === "0") { got.push(j.mid); cards[j.mid].posted = true; } return { ok: true, ack: 900 }; } }); }
+  assert.deepEqual(got, [514, 352, 354, 356, 358, 360, 520, 521]);
+});
+test("кнопки «её там нет» и «она вышла» работают и для серий с Диска", async () => {
+  const env = await on(); await add(env, "gd_a", 901, "Серия 1"); env.STORE.m.set("auto:day:shad", { d: "2026-12-30", st: "ask", last: 0, prev: 0 });
+  const n = net(); await press(worker, env, "au:sk:shad:gd_a"); assert.match(n.tg("editMessageText")[0].text, /пропускаю, дальше следующая/); assert.ok(env.STORE.m.get("auto:skip:gd_a"));
 });
 // ---------- отлёжка, папки на Диске, запас ----------
 const gateAt = (env, when, body, secret = "s") => at0(when, () => worker.fetch(new Request("https://x/gate", { method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": secret }, body: JSON.stringify({ key: "0:0", ...body }) }), env, {}));
@@ -320,14 +367,14 @@ test("отлёжка: двое суток после подключения не
 test("ролик из папки встаёт в очередь сам; замена файла место не меняет; чужим и другим каналам нельзя", async () => {
   const env = await on(); await set(env, "full:1");
   assert.equal((await gateAt(env, "27T09:00", { act: "queue", acc: "shad", id: "gd_a", mid: 5, title: "а" }, "x")).status, 403);
-  assert.equal((await (await add(env, "gd_a", 901, "а", "main")).json()).v, "no"); assert.equal((await (await add(env, "gd_a", "x", "а")).json()).v, "no");
+  assert.equal((await (await add(env, "gd_a", 901, "а", "town")).json()).v, "no"); assert.equal((await (await add(env, "gd_a", "x", "а")).json()).v, "no");
   await add(env, "gd_a", 901, "Серия 1"); await add(env, "gd_b", 903, "Серия 2"); await add(env, "gd_a", 905, "Серия 1 v2");
   const cards = structuredClone(all); for (const k of [901, 903, 905]) cards[k] = { id: "gd_" + k, title: "т" + k, has_banner: false };
   const n = net(cards); await at0("27T09:00", () => say(worker, env, KEY.auto)); assert.match(n.said()[0].text, /ShadowCube: 20:00 МСК\n29\.12 в 20:00: Серия 1 v2\nв очереди: 2 ⚠️ нужно 6\n🛌 отлёжка до 29\.12 в 06:27/);
   assert.deepEqual((await live(env, "29T09:00", "29T22:00", cards)).out.filter((x) => x[1] === "shad").map((x) => x[0]), [905]);
 });
 test("запас меньше шести — одно сообщение в день, в полдень", async () => {
-  const env = await on(); await set(env, "full:1"); for (let i = 0; i < 6; i++) await add(env, "gd_" + i, 900 + i, "с" + i);
+  const env = await on(); await set(env, "full:1"); for (const q of PLAN[0].queue.slice(0, 6)) env.STORE.m.set(`auto:skip:${q[0]}`, { at: 1 }); for (let i = 0; i < 6; i++) await add(env, "gd_" + i, 900 + i, "с" + i);
   const low = async (t) => { const n = net(); await minute(env, t); return n.said().filter((x) => /Запас меньше 6/.test(x.text)); };
   assert.equal((await low("26T11:59")).length, 0); const [m] = await low("26T12:00"); assert.match(m.text, /SHM_PROJECT: 5, нужно ещё 1/); assert.ok(!/ShadowCube|Mogg City|8BitAnim/.test(m.text));
   assert.equal((await low("26T12:01")).length, 0); assert.equal((await low("27T12:00")).length, 1);
